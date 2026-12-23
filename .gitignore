@@ -2,6 +2,9 @@
 downloads/
 .bin/
 cookies.txt
+cookies.txt.tmp
+cookies.json
+cookies.json.tmp
 usage_stats.json
 usage_stats.json.tmp
 __pycache__/

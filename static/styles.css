@@ -1236,6 +1236,38 @@ html, body {
 
 .modal-save-btn { min-height: 38px; padding: 0 18px; font-size: 0.85rem; }
 
+.sync-box {
+  background: rgba(56, 189, 248, 0.06);
+  border: 1px solid rgba(56, 189, 248, 0.22);
+  border-radius: var(--radius-md);
+  padding: 13px 14px;
+}
+
+.sync-box-title { font-size: 0.86rem; font-weight: 700; color: var(--text); margin-bottom: 4px; }
+.sync-box-sub { margin: 0 0 10px; font-size: 0.77rem; color: var(--text-dim); line-height: 1.45; }
+.sync-box-sub code { background: rgba(0, 0, 0, 0.35); padding: 1px 5px; border-radius: 4px; font-family: var(--font-mono); font-size: 0.72rem; }
+
+.sync-box-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.sync-box-row select {
+  flex: 1;
+  min-width: 180px;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.82rem;
+  padding: 8px 10px;
+}
+
+.sync-status {
+  margin-top: 8px;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--emerald);
+}
+.sync-status.err { color: var(--danger); }
+
 /* Responsive */
 @media (max-width: 820px) {
   .video-card { grid-template-columns: 1fr; }

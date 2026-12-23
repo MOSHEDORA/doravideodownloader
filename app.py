@@ -11,14 +11,18 @@ except ImportError:
     pass
 
 from downloader import (
+    COOKIES_FILE,
     DOWNLOADS_DIR,
+    IS_VERCEL,
     JobManager,
     delete_cookies_txt,
     fetch_video_info,
     format_bytes,
+    get_internal_cookies_path,
     get_system_status,
     resolve_download_path,
     save_cookies_txt,
+    sync_cookies_from_browser,
     update_yt_dlp,
 )
 from telegram_bot import ClipTubeTelegramBot
@@ -131,6 +135,34 @@ def api_save_cookies():
 def api_delete_cookies():
     delete_cookies_txt()
     return jsonify({"ok": True, "cookies_txt": False})
+
+
+@app.post("/api/cookies/sync")
+def api_sync_cookies():
+    body = request.get_json(silent=True) or {}
+    browser = (body.get("browser") or "auto").strip().lower()
+    try:
+        res = sync_cookies_from_browser(browser=browser)
+        return jsonify({"ok": True, **res})
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    except RuntimeError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 422
+    except Exception as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 500
+
+
+@app.get("/api/cookies/vercel-b64")
+def api_cookies_vercel_b64():
+    """Return base64 cookies.txt for pasting into Vercel env vars (localhost local-mode only)."""
+    import base64
+    if IS_VERCEL or request.remote_addr not in ("127.0.0.1", "::1"):
+        return jsonify({"ok": False, "error": "Only available on localhost."}), 403
+    path = get_internal_cookies_path()
+    if not path:
+        return jsonify({"ok": False, "error": "No cookies.txt saved yet. Sync from a browser first."}), 404
+    b64 = base64.b64encode(path.read_bytes()).decode("ascii")
+    return jsonify({"ok": True, "b64": b64, "bytes": path.stat().st_size})
 
 
 @app.post("/api/info")

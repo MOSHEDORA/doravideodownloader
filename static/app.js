@@ -106,6 +106,10 @@
     deleteCookiesBtn: $("deleteCookiesBtn"),
     cookiesFileInput: $("cookiesFileInput"),
     cookiesTextarea: $("cookiesTextarea"),
+    syncBrowserSelect: $("syncBrowserSelect"),
+    syncCookiesBtn: $("syncCookiesBtn"),
+    syncStatusMsg: $("syncStatusMsg"),
+    copyVercelB64Btn: $("copyVercelB64Btn"),
     toast: $("toast"),
   };
 
@@ -184,7 +188,7 @@
 
       els.ffmpegWarning.classList.toggle("hidden", ffOk);
       els.deleteCookiesBtn.classList.toggle("hidden", !data.cookies_txt);
-      els.manageCookiesBtn.textContent = data.cookies_txt ? "cookies.txt ✓" : "Upload cookies.txt";
+      els.manageCookiesBtn.textContent = data.cookies_txt ? "Server cookies ✓" : "Upload cookies.txt";
 
       const tg = data.telegram || {};
       const tgLabel = !tg.enabled
@@ -192,6 +196,11 @@
         : tg.running
           ? `@${escapeHtml(tg.bot_username || "bot")} (Online)`
           : "Offline / connecting";
+      const cookiesLabel = !data.cookies_txt
+        ? "None"
+        : data.cookies_source === "env"
+          ? "Active (server env)"
+          : "Active (server cookies.txt)";
 
       els.healthDetails.innerHTML = `
         <div class="kv"><span>yt-dlp (running)</span><code>${escapeHtml(data.yt_dlp_version)}</code></div>
@@ -200,7 +209,7 @@
         <div class="kv"><span>Internet Speed</span><code>${data.measured_speed_str ? escapeHtml(data.measured_speed_str) : "Measuring on 1st download"}</code></div>
         <div class="kv"><span>Downloads Tried</span><code>${Number(data.total_downloads || 0).toLocaleString()} (${Number(data.completed_downloads || 0).toLocaleString()} done)</code></div>
         <div class="kv"><span>Telegram Bot</span><code>${tgLabel}</code></div>
-        <div class="kv"><span>cookies.txt</span><code>${data.cookies_txt ? "Saved locally" : "None"}</code></div>
+        <div class="kv"><span>cookies.txt</span><code>${cookiesLabel}</code></div>
         <div class="kv"><span>MP3 Tags</span><code>${data.mutagen ? "Enabled (mutagen)" : "Disabled"}</code></div>
         <div class="kv"><span>Save Path</span><code title="${escapeHtml(data.downloads_dir)}">./downloads</code></div>
         <button id="updateEngineBtn" class="update-btn" type="button">Update yt-dlp now</button>
@@ -1137,8 +1146,59 @@
     await fetch("/api/cookies", { method: "DELETE" });
     if (els.cookiesBrowserSelect.value === "cookies_txt") els.cookiesBrowserSelect.value = "";
     els.cookiesTextarea.value = "";
-    showToast("Removed cookies.txt");
+    els.copyVercelB64Btn.classList.add("hidden");
+    els.syncStatusMsg.classList.add("hidden");
+    showToast("Removed saved server cookies");
     loadHealth();
+  });
+
+  els.syncCookiesBtn.addEventListener("click", async () => {
+    const browser = els.syncBrowserSelect.value || "auto";
+    els.syncCookiesBtn.disabled = true;
+    els.syncCookiesBtn.textContent = "Syncing...";
+    els.syncStatusMsg.classList.add("hidden");
+    els.copyVercelB64Btn.classList.add("hidden");
+    try {
+      const r = await fetch("/api/cookies/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ browser }),
+      });
+      const d = await r.json();
+      els.syncStatusMsg.classList.remove("hidden");
+      if (d.ok) {
+        els.syncStatusMsg.classList.remove("err");
+        els.syncStatusMsg.textContent = `Saved ${d.cookie_count} cookies from ${d.browser} (${d.domains.length} domains) to cookies.txt & cookies.json.`;
+        els.copyVercelB64Btn.classList.remove("hidden");
+        showToast(`Synced ${d.cookie_count} cookies from ${d.browser}!`);
+        loadHealth();
+      } else {
+        els.syncStatusMsg.classList.add("err");
+        els.syncStatusMsg.textContent = d.error || "Could not sync browser cookies.";
+      }
+    } catch {
+      els.syncStatusMsg.classList.remove("hidden");
+      els.syncStatusMsg.classList.add("err");
+      els.syncStatusMsg.textContent = "Network error while syncing cookies.";
+    } finally {
+      els.syncCookiesBtn.disabled = false;
+      els.syncCookiesBtn.textContent = "Sync Now";
+    }
+  });
+
+  els.copyVercelB64Btn.addEventListener("click", async () => {
+    try {
+      const r = await fetch("/api/cookies/vercel-b64");
+      const d = await r.json();
+      if (!d.ok) {
+        showToast(d.error || "Could not load base64 cookies");
+        return;
+      }
+      await navigator.clipboard.writeText(d.b64);
+      showToast("Copied COOKIES_TXT_B64 to clipboard! Paste into Vercel.");
+    } catch {
+      showToast("Clipboard copy failed — run: python sync_cookies.py --copy-b64");
+    }
   });
 
   // Init

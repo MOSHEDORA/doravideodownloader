@@ -429,11 +429,27 @@
   <div id="cookiesModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Upload cookies.txt">
     <div class="modal-card">
       <div class="popover-head">
-        <strong>cookies.txt (for login-required links)</strong>
+        <strong>Server Cookies (automatic)</strong>
         <button id="closeCookiesModal" class="icon-btn" type="button" aria-label="Close">&times;</button>
       </div>
-      <p class="modal-sub">
-        Export Netscape-format cookies (e.g. via a browser extension like <em>Get cookies.txt LOCALLY</em>) for Instagram, Facebook, or age-restricted YouTube. Saved locally only in <code>cookies.txt</code> (gitignored).
+      <div class="sync-box">
+        <div class="sync-box-title">One-click Sync from Browser (no extension needed)</div>
+        <p class="sync-box-sub">Saves only media-site cookies (YouTube, Instagram, Facebook, etc.) internally to <code>cookies.txt</code> + <code>cookies.json</code>.</p>
+        <div class="sync-box-row">
+          <select id="syncBrowserSelect" aria-label="Browser to sync cookies from">
+            <option value="auto">Auto-detect browser</option>
+            <option value="firefox">Firefox (works while open)</option>
+            <option value="edge">Edge (close browser first)</option>
+            <option value="chrome">Chrome (close browser first)</option>
+            <option value="brave">Brave (close browser first)</option>
+          </select>
+          <button id="syncCookiesBtn" class="primary-btn modal-save-btn" type="button">Sync Now</button>
+        </div>
+        <div id="syncStatusMsg" class="sync-status hidden"></div>
+        <button id="copyVercelB64Btn" class="chip-btn chip-muted hidden" type="button" style="margin-top:8px;">Copy COOKIES_TXT_B64 for Vercel</button>
+      </div>
+      <p class="modal-sub" style="margin-top:14px;">
+        Or paste/upload a Netscape <code>cookies.txt</code> file manually:
       </p>
       <div class="modal-file-row">
         <input id="cookiesFileInput" type="file" accept=".txt" />
