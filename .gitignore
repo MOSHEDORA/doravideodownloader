@@ -1,0 +1,9 @@
+.vercel/
+downloads/
+.bin/
+cookies.txt
+usage_stats.json
+usage_stats.json.tmp
+__pycache__/
+*.pyc
+.env
