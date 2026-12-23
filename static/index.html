@@ -80,30 +80,6 @@
         </button>
       </form>
 
-      <!-- Optional Auth / Cookies Bar for Instagram, Facebook, Login-Gated Videos -->
-      <div class="source-options-bar">
-        <label class="cookies-inline" for="cookiesBrowserSelect" title="Use browser cookies for login-required sites like Instagram, Facebook, or age-restricted YouTube">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5"></path>
-            <circle cx="8.5" cy="10.5" r="1"></circle>
-            <circle cx="11" cy="15.5" r="1"></circle>
-            <circle cx="15.5" cy="14" r="1"></circle>
-          </svg>
-          <span>Cookies:</span>
-          <select id="cookiesBrowserSelect">
-            <option value="">None (public links)</option>
-            <option value="chrome">Chrome</option>
-            <option value="edge">Edge</option>
-            <option value="firefox">Firefox</option>
-            <option value="brave">Brave</option>
-            <option value="opera">Opera</option>
-            <option value="vivaldi">Vivaldi</option>
-            <option value="cookies_txt">cookies.txt file</option>
-          </select>
-        </label>
-        <button id="manageCookiesBtn" class="chip-btn chip-muted" type="button">Upload cookies.txt</button>
-      </div>
-
       <div id="fetchError" class="alert alert-error hidden" role="alert"></div>
 
       <div id="ffmpegWarning" class="alert alert-warn hidden" role="status">
@@ -425,43 +401,6 @@
       <div id="historyList" class="history-list"></div>
     </section>
   </main>
-
-  <div id="cookiesModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Upload cookies.txt">
-    <div class="modal-card">
-      <div class="popover-head">
-        <strong>Server Cookies (automatic)</strong>
-        <button id="closeCookiesModal" class="icon-btn" type="button" aria-label="Close">&times;</button>
-      </div>
-      <div class="sync-box">
-        <div class="sync-box-title">One-click Sync from Browser (no extension needed)</div>
-        <p class="sync-box-sub">Saves only media-site cookies (YouTube, Instagram, Facebook, etc.) internally to <code>cookies.txt</code> + <code>cookies.json</code>.</p>
-        <div class="sync-box-row">
-          <select id="syncBrowserSelect" aria-label="Browser to sync cookies from">
-            <option value="auto">Auto-detect browser</option>
-            <option value="firefox">Firefox (works while open)</option>
-            <option value="edge">Edge (close browser first)</option>
-            <option value="chrome">Chrome (close browser first)</option>
-            <option value="brave">Brave (close browser first)</option>
-          </select>
-          <button id="syncCookiesBtn" class="primary-btn modal-save-btn" type="button">Sync Now</button>
-        </div>
-        <div id="syncStatusMsg" class="sync-status hidden"></div>
-        <button id="copyVercelB64Btn" class="chip-btn chip-muted hidden" type="button" style="margin-top:8px;">Copy COOKIES_TXT_B64 for Vercel</button>
-      </div>
-      <p class="modal-sub" style="margin-top:14px;">
-        Or paste/upload a Netscape <code>cookies.txt</code> file manually:
-      </p>
-      <div class="modal-file-row">
-        <input id="cookiesFileInput" type="file" accept=".txt" />
-        <button id="deleteCookiesBtn" class="del-btn hidden" type="button">Remove saved</button>
-      </div>
-      <textarea id="cookiesTextarea" class="cookies-textarea mono" rows="7" placeholder="# Netscape HTTP Cookie File&#10;.instagram.com	TRUE	/	TRUE	..."></textarea>
-      <div class="modal-actions">
-        <button id="cancelCookiesBtn" class="chip-btn chip-muted" type="button">Cancel</button>
-        <button id="saveCookiesBtn" class="primary-btn modal-save-btn" type="button">Save cookies.txt</button>
-      </div>
-    </div>
-  </div>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 

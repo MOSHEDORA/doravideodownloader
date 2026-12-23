@@ -528,13 +528,8 @@ def _apply_cookie_opts(opts: dict[str, Any], cookies_browser: str | None) -> str
     if choice in SUPPORTED_BROWSERS:
         opts["cookiesfrombrowser"] = (choice,)
         return choice
+    # Silently use internal server cookies.txt if present; never block requests if missing
     internal = get_internal_cookies_path()
-    if choice == "cookies_txt":
-        if internal:
-            opts["cookiefile"] = str(internal)
-            return "cookies.txt"
-        raise ValueError("No internal server cookies.txt found yet.")
-    # Automatically apply internal server cookies.txt when present (no user action needed!)
     if internal and choice != "disable":
         opts["cookiefile"] = str(internal)
         return "cookies.txt"
@@ -728,32 +723,15 @@ def _friendly_error(exc: Exception) -> str:
     msg = str(exc)
     low = msg.lower()
     if "the page needs to be reloaded" in low:
-        return (
-            "YouTube blocked this outdated player request ('The page needs to be reloaded'). "
-            "Click 'Update yt-dlp' below (then restart the app), or select your logged-in Browser Cookies."
-        )
-    if "could not copy chrome cookie database" in low or "failed to decrypt" in low or "dpapi" in low:
-        return (
-            "Could not read browser cookies while that browser is open/locked on Windows. "
-            "Try closing the browser first, switching to Firefox, or uploading a cookies.txt file."
-        )
-    if "login required" in low or "empty media response" in low or "instagram" in low and "rate-limit" in low:
-        return (
-            "Instagram/platform requested login or cookies for this media. "
-            "Open the Cookies selector, choose your logged-in browser (or upload cookies.txt), and retry."
-        )
+        return "YouTube blocked this player request. Please try again or update yt-dlp from the top-right status menu."
+    if "login required" in low or "empty media response" in low or ("instagram" in low and "rate-limit" in low):
+        return "This site requires an authenticated session or temporarily rate-limited this request."
     if "facebook" in low and ("login" in low or "cannot parse data" in low):
-        return (
-            "Facebook requires login cookies for this video. "
-            "Choose your logged-in browser in the Cookies selector (or upload cookies.txt) and retry."
-        )
+        return "Facebook requires login access for this private/restricted video."
     if "private video" in low:
-        return "This media is private and cannot be downloaded without authorized cookies."
+        return "This video is private and cannot be downloaded."
     if "sign in to confirm your age" in low or "age-restricted" in low or "sign in to confirm" in low:
-        return (
-            "Sign-in or bot verification required. Select your logged-in browser under Cookies "
-            "(or upload cookies.txt) and try again."
-        )
+        return "This video is age-restricted or temporarily blocked by YouTube bot verification."
     if "video unavailable" in low or "has been removed" in low:
         return "This video is unavailable or has been removed."
     if "not available in your country" in low or "geo" in low:
@@ -761,10 +739,7 @@ def _friendly_error(exc: Exception) -> str:
     if "unsupported url" in low:
         return "This page doesn't appear to contain a supported video or audio stream."
     if "403" in low or "forbidden" in low:
-        return (
-            "The site rejected the stream (HTTP 403). Try clicking 'Update yt-dlp', "
-            "or select your logged-in Browser Cookies."
-        )
+        return "The site rejected the stream (HTTP 403). Please try again or update yt-dlp."
     if "cancelled by user" in low:
         return "Download cancelled."
     cleaned = re.sub(r"\x1b\[[0-9;]*m", "", msg)
