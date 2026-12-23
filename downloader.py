@@ -536,49 +536,69 @@ def _apply_cookie_opts(opts: dict[str, Any], cookies_browser: str | None) -> str
     return None
 
 
+def _detect_js_runtimes() -> dict[str, dict[str, str]]:
+    """Enable Node.js (or Deno/Bun) for yt-dlp YouTube signature/n-challenge solving."""
+    runtimes: dict[str, dict[str, str]] = {}
+    if shutil.which("deno"):
+        runtimes["deno"] = {}
+    if shutil.which("node"):
+        runtimes["node"] = {}
+    if shutil.which("bun"):
+        runtimes["bun"] = {}
+    return runtimes
+
+
 def _build_extraction_attempts(
     base_opts: dict[str, Any],
     is_youtube: bool,
     cookies_browser: str | None,
 ) -> list[tuple[str, dict[str, Any]]]:
-    """Generate ordered yt-dlp option sets to handle YouTube reload/client blocks."""
+    """Generate ordered yt-dlp option sets.
+
+    For YouTube, try clean default + Node JS runtime FIRST (avoids rotated/poisoned cookies
+    breaking public videos and unlocks all 1080p/4K streams). If that fails with bot/age-gate
+    errors, automatically retry WITH internal cookies.txt, then alternate player clients.
+    """
     primary = dict(base_opts)
-    if not is_youtube:
-        # Let yt-dlp choose native per-client headers for YouTube to avoid 403 mismatches
+    if is_youtube:
+        js_rt = _detect_js_runtimes()
+        if js_rt:
+            primary.setdefault("js_runtimes", js_rt)
+    else:
         primary.setdefault("http_headers", dict(DEFAULT_HEADERS))
-    _apply_cookie_opts(primary, cookies_browser)
 
-    attempts: list[tuple[str, dict[str, Any]]] = [("default", primary)]
+    # Build a clean no-cookie copy + a cookie-enabled copy (when internal cookies or browser specified)
+    no_cookie_opts = dict(primary)
+    cookie_opts = dict(primary)
+    applied = _apply_cookie_opts(cookie_opts, cookies_browser)
+    explicit_browser = (cookies_browser or "").strip().lower() in SUPPORTED_BROWSERS
 
-    # If internal cookies caused an error, also prepare a clean no-cookie fallback for public videos
-    internal_cookie_file = get_internal_cookies_path()
-    has_cookie_file = "cookiefile" in primary or (not cookies_browser and internal_cookie_file is not None)
+    attempts: list[tuple[str, dict[str, Any]]] = []
 
     if is_youtube:
-        alt1 = dict(primary)
-        alt1["extractor_args"] = {
-            "youtube": {
-                "player_client": ["android_vr", "tv", "ios"],
-            }
-        }
-        attempts.append(("youtube-alt-1", alt1))
+        if explicit_browser and applied:
+            attempts.append(("youtube-browser-cookies", cookie_opts))
+            attempts.append(("youtube-default-no-cookies", no_cookie_opts))
+        else:
+            # Clean default + Node JS runtime FIRST (all resolutions, zero cookie-rotation poisoning)
+            attempts.append(("youtube-default-no-cookies", no_cookie_opts))
+            if applied:
+                attempts.append(("youtube-internal-cookies", cookie_opts))
 
-        alt2 = dict(primary)
-        alt2["extractor_args"] = {
-            "youtube": {
-                "player_client": ["mweb", "android", "web_safari"],
-            }
-        }
-        attempts.append(("youtube-alt-2", alt2))
+        alt_base = dict(cookie_opts if applied else no_cookie_opts)
+        alt_base["extractor_args"] = {"youtube": {"player_client": ["mweb", "android_vr", "web_safari"]}}
+        attempts.append(("youtube-alt-clients", alt_base))
 
-        if has_cookie_file and "cookiefile" not in primary and internal_cookie_file:
-            alt_c = dict(primary)
-            alt_c["cookiefile"] = str(internal_cookie_file)
-            attempts.append(("youtube-cookies-txt", alt_c))
-    elif has_cookie_file and "cookiefile" not in primary and internal_cookie_file:
-        alt_c = dict(primary)
-        alt_c["cookiefile"] = str(internal_cookie_file)
-        attempts.append(("cookies-txt", alt_c))
+        alt_clean = dict(no_cookie_opts)
+        alt_clean["extractor_args"] = {"youtube": {"player_client": ["mweb", "android_vr"]}}
+        if applied:
+            attempts.append(("youtube-alt-no-cookies", alt_clean))
+    else:
+        if applied:
+            attempts.append(("default-cookies", cookie_opts))
+            attempts.append(("default-no-cookies", no_cookie_opts))
+        else:
+            attempts.append(("default", no_cookie_opts))
 
     return attempts
 
@@ -593,12 +613,15 @@ def _should_retry(exc: Exception) -> bool:
         for k in (
             "page needs to be reloaded",
             "sign in to confirm",
+            "not a bot",
             "player response",
+            "cookies are no longer valid",
             "403",
             "forbidden",
             "requested format is not available",
             "failed to extract",
             "nsig extraction failed",
+            "signature solving failed",
             "unable to extract",
         )
     )
@@ -748,6 +771,7 @@ def _friendly_error(exc: Exception) -> str:
 
 
 def fetch_video_info(raw_url: str, cookies_browser: str | None = None) -> dict[str, Any]:
+    resolve_ffmpeg()
     target = validate_media_url(raw_url)
     base_opts: dict[str, Any] = {
         "quiet": True,
@@ -1187,6 +1211,7 @@ class DownloadCancelled(Exception):
 class JobManager:
     def __init__(self) -> None:
         ensure_dirs()
+        resolve_ffmpeg()
         self._lock = threading.Lock()
         self._stats_lock = threading.Lock()
         self._jobs: dict[str, DownloadJob] = {}
@@ -1926,20 +1951,20 @@ class JobManager:
                     f"bestvideo{h_filter}{fps_filter}[vcodec^=avc1]+bestaudio[ext=m4a]/"
                     f"bestvideo{h_filter}{fps_filter}[ext=mp4]+bestaudio[ext=m4a]/"
                     f"bestvideo{h_filter}{fps_filter}+bestaudio/"
-                    f"best{h_filter}[ext=mp4]/best{h_filter}/best"
+                    f"best{h_filter}[ext=mp4]/best{h_filter}/bestvideo+bestaudio/best"
                 )
             return (
                 f"bestvideo{h_filter}{fps_filter}+bestaudio[ext=m4a]/"
                 f"bestvideo{h_filter}{fps_filter}+bestaudio/"
-                f"best{h_filter}/best"
+                f"best{h_filter}/bestvideo+bestaudio/best"
             )
         if container == "webm":
             return (
                 f"bestvideo{h_filter}{fps_filter}[ext=webm]+bestaudio[ext=webm]/"
                 f"bestvideo{h_filter}{fps_filter}+bestaudio/"
-                f"best{h_filter}/best"
+                f"best{h_filter}/bestvideo+bestaudio/best"
             )
-        return f"bestvideo{h_filter}{fps_filter}+bestaudio/best{h_filter}/best"
+        return f"bestvideo{h_filter}{fps_filter}+bestaudio/best{h_filter}/bestvideo+bestaudio/best"
 
     def _process_video(
         self,
