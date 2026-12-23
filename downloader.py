@@ -303,7 +303,9 @@ def get_system_status() -> dict[str, Any]:
             "env" if (os.environ.get("COOKIES_TXT_B64") or os.environ.get("COOKIES_TXT"))
             else ("server_file" if internal_cookies else None)
         ),
-        "supported_browsers": [] if IS_VERCEL else SUPPORTED_BROWSERS,
+        "supported_browsers": [] if (IS_VERCEL or os.environ.get("RENDER")) else SUPPORTED_BROWSERS,
+        "proxy_enabled": bool(_get_proxy_url()),
+        "deno": bool(shutil.which("deno")),
         "serverless": IS_VERCEL,
         "downloads_dir": str(DOWNLOADS_DIR),
     }
@@ -537,7 +539,7 @@ def _apply_cookie_opts(opts: dict[str, Any], cookies_browser: str | None) -> str
 
 
 def _detect_js_runtimes() -> dict[str, dict[str, str]]:
-    """Enable Node.js (or Deno/Bun) for yt-dlp YouTube signature/n-challenge solving."""
+    """Enable Deno (preferred by yt-dlp 2026+) / Node.js / Bun for YouTube signature solving."""
     runtimes: dict[str, dict[str, str]] = {}
     if shutil.which("deno"):
         runtimes["deno"] = {}
@@ -546,6 +548,12 @@ def _detect_js_runtimes() -> dict[str, dict[str, str]]:
     if shutil.which("bun"):
         runtimes["bun"] = {}
     return runtimes
+
+
+def _get_proxy_url() -> str | None:
+    """Optional residential proxy URL (YT_PROXY env var) for cloud hosts like Render."""
+    val = os.environ.get("YT_PROXY", "").strip()
+    return val or None
 
 
 def _build_extraction_attempts(
@@ -560,6 +568,9 @@ def _build_extraction_attempts(
     errors, automatically retry WITH internal cookies.txt, then alternate player clients.
     """
     primary = dict(base_opts)
+    proxy_url = _get_proxy_url()
+    if proxy_url:
+        primary.setdefault("proxy", proxy_url)
     if is_youtube:
         js_rt = _detect_js_runtimes()
         if js_rt:

@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: cliptube
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: RENDER
+        value: "1"
+      - key: TELEGRAM_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false
+      - key: YT_PROXY
+        sync: false
+      - key: COOKIES_TXT_B64
+        sync: false

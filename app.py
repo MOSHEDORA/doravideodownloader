@@ -259,9 +259,10 @@ def api_open_folder():
 
 
 if __name__ == "__main__":
-    if tg_bot:
+    if tg_bot and not os.environ.get("VERCEL"):
         tg_bot.start()
-    host = os.environ.get("HOST", "127.0.0.1")
+    default_host = "0.0.0.0" if os.environ.get("RENDER") else "127.0.0.1"
+    host = os.environ.get("HOST", default_host)
     port = int(os.environ.get("PORT", "5050"))
     print(f"\n  ClipTube running at http://{host}:{port}\n  Downloads saved to: {DOWNLOADS_DIR}\n")
     app.run(host=host, port=port, debug=False, threaded=True)

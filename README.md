@@ -42,6 +42,22 @@ If YouTube changes its stream signatures or returns HTTP 403 errors, update `yt-
 python -m pip install -U yt-dlp
 ```
 
+## Deploying to Render (Recommended for 24/7)
+
+Includes [Dockerfile](Dockerfile) (Python 3.12 + real `ffmpeg`/`ffprobe` + **Deno** JS runtime + `gunicorn`), [.dockerignore](.dockerignore), [wsgi.py](wsgi.py), and [render.yaml](render.yaml).
+
+1. Push `c:\AntiGravity\yt-clipper` to GitHub (`.env`, `cookies.txt`, `downloads/`, and `usage_stats.json` are gitignored).
+2. In **Render Dashboard**, click **New → Web Service** (or **New → Blueprint** to auto-read `render.yaml`) and connect your repo.
+3. Choose **Docker** runtime and add Environment Variables:
+   - `RENDER` = `1`
+   - `TELEGRAM_TOKEN` = your `@doVideoDowloaderBot` token
+   - `TELEGRAM_CHAT_ID` = `660352791`
+   - `YT_PROXY` *(optional, recommended for permanent YouTube reliability)* = residential proxy URL (`http://user:pass@host:port`)
+   - `COOKIES_TXT_B64` *(optional)* = base64-encoded non-rotating `cookies.txt`
+4. Click **Create Web Service**. Once live, `/api/health` is the health check, and `@doVideoDowloaderBot` automatically runs in polling mode (single gunicorn worker, 12 threads, `300s` timeout).
+
+> **Render Note:** The **Free** plan sleeps after 15 minutes of inactivity (and wakes on HTTP request); upgrade to **Starter** for true 24/7 always-on Telegram bot polling. Render's disk is ephemeral on restart unless you attach a Persistent Disk.
+
 ## Deploying to Vercel
 
 This project includes [vercel.json](vercel.json) and [api/index.py](api/index.py) configured for Vercel Python serverless deployment:
