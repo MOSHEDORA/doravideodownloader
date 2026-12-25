@@ -136,6 +136,7 @@ class TelegramBotEngine(
         }
 
         var backoffMs = 2500L
+        var lastConflictLogMs = 0L
         while (running.get() && !Thread.currentThread().isInterrupted) {
             try {
                 val payload = JSONObject()
@@ -163,11 +164,15 @@ class TelegramBotEngine(
                     HostState.updateSnapshot {
                         it.copy(
                             botState = BotConnectionState.CONFLICT,
-                            botStatusNote = "Another host is polling this bot right now."
+                            botStatusNote = "Stop PC/Render bot using this same token so this phone receives messages."
                         )
                     }
-                    HostState.log("Telegram", "409 Conflict — retrying shortly.", LogLevel.WARN)
-                    sleepInterruptible(8000L)
+                    val now = System.currentTimeMillis()
+                    if (now - lastConflictLogMs >= 60_000L) {
+                        lastConflictLogMs = now
+                        HostState.log("Telegram", "409 Conflict: stop PC/Render (or other phone) polling this bot token.", LogLevel.WARN)
+                    }
+                    sleepInterruptible(10_000L)
                     continue
                 }
 
@@ -184,6 +189,10 @@ class TelegramBotEngine(
                 }
 
                 backoffMs = 2500L
+                if (lastConflictLogMs > 0L) {
+                    lastConflictLogMs = 0L
+                    HostState.log("Telegram", "Bot conflict cleared — receiving messages!", LogLevel.OK)
+                }
                 HostState.updateSnapshot {
                     it.copy(
                         botState = BotConnectionState.ONLINE,

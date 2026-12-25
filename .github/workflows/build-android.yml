@@ -51,34 +51,27 @@ jobs:
       - name: Rename APK asset
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/ClipTube-Host-v1.1.0-arm64.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/ClipTube-Host-v1.2.0-arm64.apk
           ls -lh dist/
 
       - name: Upload Workflow Artifact
         uses: actions/upload-artifact@v4
         with:
           name: ClipTube-Host-arm64-apk
-          path: android_app/dist/ClipTube-Host-v1.1.0-arm64.apk
+          path: android_app/dist/ClipTube-Host-v1.2.0-arm64.apk
           retention-days: 90
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.1.0-android' }}
-          name: ClipTube Host v1.1.0 (Android arm64)
-          files: android_app/dist/ClipTube-Host-v1.1.0-arm64.apk
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.2.0-android' }}
+          name: ClipTube Host v1.2.0 (Android arm64)
+          files: android_app/dist/ClipTube-Host-v1.2.0-arm64.apk
           make_latest: "true"
           body: |
             Standalone Android host app for ClipTube — runs **yt-dlp**, **FFmpeg 7.1.1**, **auto-configured Telegram Bot long-polling**, and a **public HTTPS Internet + Wi-Fi QR Dashboard** directly on your phone.
 
-            ### What's New in v1.1.0
-            - **Backend-only auto-filled Telegram settings:** Credentials are injected into `BuildConfig` at build time and removed completely from the app UI and web dashboard (zero frontend access).
-            - **Auto-starts on launch** and **auto-clears stale cloud webhooks** on HTTP `409 Conflict`.
-            - **Works over the entire Internet (not just local Wi-Fi):** Built-in pure-Java SSH reverse tunnel (`localhost.run` primary + `pinggy.io:443` fallback) publishes a live public HTTPS URL & QR code that works on 4G/5G/any Wi-Fi from anywhere worldwide, with direct HTTPS download links for >49 MB files.
-            - **Dashboard Access PIN:** Optional PIN in Settings protects both the public Internet URL and local Wi-Fi dashboard.
-
-            ### Install & Use
-            1. Download and install **ClipTube-Host-v1.1.0-arm64.apk** (`arm64-v8a`, Android 7.0+).
-            2. Open the app — Telegram bot and the public HTTPS Internet tunnel start automatically.
-            3. Tap **Settings → Disable Battery Optimization** so Android keeps the service running when the screen is off.
-            4. Message your Telegram bot from any device, or share/scan the **Internet (Anywhere)** QR code on the **Bot Host** tab.
+            ### What's New in v1.2.0
+            - **Fixed public HTTPS internet tunnel:** Pinggy (`a.pinggy.io:443`) now authenticates cleanly via `UserInfo` empty-password auth (primary, 5G/firewall-friendly), and `localhost.run` handles its `RequestShell` timeout cleanly (fallback) — both verified live returning real HTTPS URLs.
+            - **Visible live download progress & recent jobs:** Downloads now display progress bars, percentage, ETA, completion (`Open Files`), and error details right inside **both** the **Download** and **Bot Host** tabs so jobs never vanish silently.
+            - **Cleaner Telegram 409 Conflict handling:** Throttled repeating 409 logs to once per minute with a clear message telling you to stop any other PC/Render instance using the same bot token.

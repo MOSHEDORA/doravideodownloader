@@ -5,7 +5,9 @@ import com.cliptube.mobile.data.TunnelState
 import com.cliptube.mobile.state.HostState
 import com.jcraft.jsch.ChannelShell
 import com.jcraft.jsch.JSch
+import com.jcraft.jsch.JSchException
 import com.jcraft.jsch.Session
+import com.jcraft.jsch.UserInfo
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.util.Properties
@@ -16,7 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * over a public HTTPS URL that works from ANY network (4G/5G/Wi-Fi, behind NAT/CGNAT)
  * with zero router setup or port forwarding.
  *
- * Uses localhost.run (primary) and Pinggy over port 443 (fallback).
+ * Uses Pinggy over port 443 (primary — firewall/5G-friendly) and localhost.run (fallback).
  */
 class PublicTunnelManager(private val localPortProvider: () -> Int) {
     private val running = AtomicBoolean(false)
@@ -30,28 +32,28 @@ class PublicTunnelManager(private val localPortProvider: () -> Int) {
         val port: Int,
         val user: String,
         val remotePort: Int,
-        val password: String,
-        val pty: Boolean
+        val preferredAuth: String,
+        val ignoreShellTimeout: Boolean
     )
 
     private val providers = listOf(
-        Provider(
-            name = "localhost.run",
-            host = "localhost.run",
-            port = 22,
-            user = "nokey",
-            remotePort = 80,
-            password = "",
-            pty = false
-        ),
         Provider(
             name = "pinggy.io",
             host = "a.pinggy.io",
             port = 443,
             user = "free",
             remotePort = 0,
-            password = "",
-            pty = true
+            preferredAuth = "password,keyboard-interactive,none",
+            ignoreShellTimeout = false
+        ),
+        Provider(
+            name = "localhost.run",
+            host = "localhost.run",
+            port = 22,
+            user = "nokey",
+            remotePort = 80,
+            preferredAuth = "none,password,keyboard-interactive,publickey",
+            ignoreShellTimeout = true
         )
     )
 
@@ -111,30 +113,41 @@ class PublicTunnelManager(private val localPortProvider: () -> Int) {
                         tunnelError = null
                     )
                 }
-                HostState.log("Tunnel", "Opening internet HTTPS tunnel via ${provider.name}…")
+                HostState.log("Tunnel", "Opening HTTPS tunnel via ${provider.name}…")
 
                 val jsch = JSch()
                 val session = jsch.getSession(provider.user, provider.host, provider.port)
-                if (provider.password.isNotEmpty()) {
-                    session.setPassword(provider.password)
+                // Anonymous tunnel services accept an empty password/passphrase prompt
+                session.userInfo = object : UserInfo {
+                    override fun getPassphrase(): String = ""
+                    override fun getPassword(): String = ""
+                    override fun promptPassword(message: String?): Boolean = true
+                    override fun promptPassphrase(message: String?): Boolean = true
+                    override fun promptYesNo(message: String?): Boolean = true
+                    override fun showMessage(message: String?) {}
                 }
                 val config = Properties().apply {
                     put("StrictHostKeyChecking", "no")
-                    put("PreferredAuthentications", "none,keyboard-interactive,password,publickey")
+                    put("PreferredAuthentications", provider.preferredAuth)
                 }
                 session.setConfig(config)
                 session.setServerAliveInterval(25_000)
                 session.setServerAliveCountMax(3)
-                session.connect(20_000)
+                session.connect(15_000)
                 activeSession = session
 
-                // Forward remote HTTPS tunnel traffic to this phone's loopback dashboard server
                 session.setPortForwardingR(provider.remotePort, "127.0.0.1", localPort)
 
                 val channel = session.openChannel("shell") as ChannelShell
-                channel.setPty(provider.pty)
+                channel.setPty(false)
                 val inputStream = channel.inputStream
-                channel.connect(15_000)
+                try {
+                    channel.connect(if (provider.ignoreShellTimeout) 5_000 else 15_000)
+                } catch (e: JSchException) {
+                    // localhost.run streams the live URL without sending a reply to RequestShell
+                    val isTimeout = e.message?.contains("timeout", ignoreCase = true) == true
+                    if (!(provider.ignoreShellTimeout && isTimeout)) throw e
+                }
                 activeChannel = channel
 
                 BufferedReader(InputStreamReader(inputStream, Charsets.UTF_8)).use { reader ->
@@ -145,7 +158,7 @@ class PublicTunnelManager(private val localPortProvider: () -> Int) {
                         val urlMatch = PUBLIC_URL_REGEX.find(clean)?.value
                         if (urlMatch != null) {
                             val normalized = urlMatch.trimEnd('/', '.', ',', ';')
-                            if (!connectedUrl || HostState.snapshot.value.publicUrl != normalized) {
+                            if (!connectedUrl || (provider.name == "pinggy.io" && normalized.contains("pinggy-free.link"))) {
                                 connectedUrl = true
                                 backoffMs = 3000L
                                 HostState.updateSnapshot {
@@ -156,7 +169,7 @@ class PublicTunnelManager(private val localPortProvider: () -> Int) {
                                         tunnelError = null
                                     )
                                 }
-                                HostState.log("Tunnel", "Public Internet URL live: $normalized", LogLevel.OK)
+                                HostState.log("Tunnel", "Internet URL live: $normalized", LogLevel.OK)
                             }
                         }
                     }

@@ -74,7 +74,7 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun HostScreen() {
+fun HostScreen(onOpenFiles: () -> Unit = {}) {
     val context = LocalContext.current
     val snap by HostState.snapshot.collectAsStateWithLifecycle()
     val jobs by HostState.jobs.collectAsStateWithLifecycle()
@@ -83,8 +83,10 @@ fun HostScreen() {
 
     var showInternetQr by remember { mutableStateOf(true) }
 
-    val activeJobs = remember(jobs) {
-        jobs.filter { it.status in listOf(JobStatus.QUEUED, JobStatus.DOWNLOADING, JobStatus.PROCESSING) }
+    val visibleJobs = remember(jobs) {
+        val active = jobs.filter { it.status in listOf(JobStatus.QUEUED, JobStatus.DOWNLOADING, JobStatus.PROCESSING) }
+        val recentDone = jobs.filter { it.status !in listOf(JobStatus.QUEUED, JobStatus.DOWNLOADING, JobStatus.PROCESSING) }.take(5)
+        active + recentDone
     }
 
     LazyColumn(
@@ -332,14 +334,15 @@ fun HostScreen() {
             }
         }
 
-        if (activeJobs.isNotEmpty()) {
+        if (visibleJobs.isNotEmpty()) {
             item {
-                Text("Active Downloads", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = CtColors.Text)
+                Text("Active & Recent Downloads", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = CtColors.Text)
             }
-            items(activeJobs, key = { it.id }) { job ->
-                ActiveJobCard(
+            items(visibleJobs, key = { it.id }) { job ->
+                JobCard(
                     job = job,
-                    onCancel = { ClipTubeApp.instance.downloadEngine.cancelJob(job.id) }
+                    onCancel = { ClipTubeApp.instance.downloadEngine.cancelJob(job.id) },
+                    onOpenFiles = onOpenFiles
                 )
             }
         }
@@ -371,7 +374,7 @@ fun HostScreen() {
                     if (logs.isEmpty()) {
                         Text("No events yet.", fontSize = 12.sp, color = CtColors.Muted)
                     } else {
-                        logs.take(18).forEach { entry ->
+                        logs.take(12).forEach { entry ->
                             val c = when (entry.level) {
                                 LogLevel.OK -> CtColors.Green
                                 LogLevel.WARN -> CtColors.Amber
@@ -411,49 +414,5 @@ private fun StatusChip(label: String, accent: Color) {
         )
         Spacer(Modifier.width(6.dp))
         Text(label, fontSize = 11.5.sp, color = CtColors.Text, fontWeight = FontWeight.Medium)
-    }
-}
-
-@Composable
-private fun ActiveJobCard(job: DownloadJob, onCancel: () -> Unit) {
-    Surface(
-        color = CtColors.Card,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, CtColors.Border),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        job.title,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp,
-                        color = CtColors.Text
-                    )
-                    Text(
-                        "${job.source.uppercase()} • ${job.formatLabel} • ${job.stage}" +
-                            (job.etaStr?.let { " • ETA $it" }.orEmpty()),
-                        fontSize = 11.5.sp,
-                        color = CtColors.Muted
-                    )
-                }
-                IconButton(onClick = onCancel) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Cancel", tint = CtColors.Muted)
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            LinearProgressIndicator(
-                progress = { (job.progress / 100f).coerceIn(0f, 1f) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(99.dp)),
-                color = CtColors.BrandRed,
-                trackColor = CtColors.CardAlt
-            )
-        }
     }
 }

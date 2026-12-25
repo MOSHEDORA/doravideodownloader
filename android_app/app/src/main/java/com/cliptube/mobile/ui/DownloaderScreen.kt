@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -67,10 +68,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun DownloaderScreen() {
+fun DownloaderScreen(onOpenFiles: () -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val sharedUrl by HostState.sharedUrl.collectAsStateWithLifecycle()
+    val jobs by HostState.jobs.collectAsStateWithLifecycle()
 
     var urlText by remember { mutableStateOf("") }
     var fetching by remember { mutableStateOf(false) }
@@ -357,7 +359,7 @@ fun DownloaderScreen() {
                                         )
                                     )
                                 }.onSuccess {
-                                    Toast.makeText(context, "Download started! Check Bot Host tab for progress.", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Download started — watch progress below!", Toast.LENGTH_SHORT).show()
                                 }.onFailure { ex ->
                                     Toast.makeText(context, ex.message ?: "Failed to start download", Toast.LENGTH_LONG).show()
                                 }
@@ -378,6 +380,24 @@ fun DownloaderScreen() {
                         }
                     }
                 }
+            }
+        }
+
+        if (jobs.isNotEmpty()) {
+            item {
+                Text(
+                    "Active & Recent Downloads",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    color = CtColors.Text
+                )
+            }
+            items(jobs.take(5), key = { it.id }) { job ->
+                JobCard(
+                    job = job,
+                    onCancel = { ClipTubeApp.instance.downloadEngine.cancelJob(job.id) },
+                    onOpenFiles = onOpenFiles
+                )
             }
         }
     }
