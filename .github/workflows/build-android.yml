@@ -51,30 +51,29 @@ jobs:
       - name: Rename APK asset
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/ClipTube-Host-v1.2.1-arm64.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/ClipTube-Host-v1.2.2-arm64.apk
           ls -lh dist/
 
       - name: Upload Workflow Artifact
         uses: actions/upload-artifact@v4
         with:
           name: ClipTube-Host-arm64-apk
-          path: android_app/dist/ClipTube-Host-v1.2.1-arm64.apk
+          path: android_app/dist/ClipTube-Host-v1.2.2-arm64.apk
           retention-days: 90
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.2.1-android' }}
-          name: ClipTube Host v1.2.1 (Android arm64)
-          files: android_app/dist/ClipTube-Host-v1.2.1-arm64.apk
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.2.2-android' }}
+          name: ClipTube Host v1.2.2 (Android arm64)
+          files: android_app/dist/ClipTube-Host-v1.2.2-arm64.apk
           make_latest: "true"
           body: |
-            Standalone Android host app for ClipTube — runs **yt-dlp**, **FFmpeg 7.1.1**, **auto-configured Telegram Bot long-polling**, and a **public HTTPS Internet + Wi-Fi QR Dashboard** directly on your phone.
+            Standalone Android host app for ClipTube — runs **yt-dlp**, **FFmpeg 7.1.1**, **public Telegram Bot with admin controls**, and a **public HTTPS Internet + Wi-Fi QR Dashboard** directly on your phone.
 
-            ### What's New in v1.2.1
-            - **Fixes YouTube HTTP 403 Forbidden:**
-              - Auto-updates embedded `yt-dlp` to the latest STABLE release on startup (replacing the older bundled build).
-              - Adds multi-client YouTube fallback (`android_vr,mweb,web_safari` → `mweb,web_safari,tv` → default → progressive MP4) matching `downloader.py`.
-              - Prefers direct `https` streams (`protocol^=https`) so `yt-dlp` downloads directly and FFmpeg only merges local files (eliminating `[https @ 0x...] HTTP error 403 Forbidden`).
-              - Removed `--force-ipv4` so dual-stack/5G networks (like Jio 5G IPv6) use one consistent IP family.
-              - Added `--retries 5`, `--fragment-retries 5`, `--socket-timeout 20`, and `--concurrent-fragments 4`.
+            ### What's New in v1.2.2
+            - **Public bot with admin controls (Android + Python server bot):**
+              - Everyone can send links, choose formats/clips, download media, and run `/cancel` on their own active job (no more *"Unauthorized. This bot is locked to its owner."*).
+              - Admin-only commands (`/status`, `/web`, `/users`, `/ban <id>`, `/unban <id>`, `/cancelall`) remain locked to your `TELEGRAM_CHAT_ID`.
+              - Non-admin users are limited to 1 active download at a time, cannot hijack another user's buttons, and never receive your private dashboard URL/PIN on >49 MB files.
+              - Includes persistent `/ban` & `/unban` blocklist on Android.

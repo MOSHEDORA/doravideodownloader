@@ -51,8 +51,10 @@ class TelegramBotEngine(
     private val sessionsLock = Any()
     private val awaitingClipFor = ConcurrentHashMap<String, String>()
     private val activeJobByChat = ConcurrentHashMap<String, String>()
+    private val knownUsers = ConcurrentHashMap<String, String>() // chatId -> display label
 
     private data class BotSession(
+        val ownerChatId: String,
         val info: VideoInfo,
         var trim: Boolean = false,
         var startSec: Double? = null,
@@ -232,10 +234,30 @@ class TelegramBotEngine(
         }
     }
 
-    private fun isAuthorized(chatId: String): Boolean {
-        val allowed = settings.getAllowedChatIds()
-        if (allowed.isEmpty()) return false
-        return chatId in allowed
+    private fun isAdmin(chatId: String): Boolean {
+        val admins = settings.getAllowedChatIds()
+        return admins.isNotEmpty() && chatId in admins
+    }
+
+    private fun isBanned(chatId: String): Boolean =
+        !isAdmin(chatId) && chatId in settings.getBannedChatIds()
+
+    private fun hasActiveJob(chatId: String): Boolean {
+        val jid = activeJobByChat[chatId] ?: return false
+        val job = downloadEngine.getJob(jid) ?: return false
+        return job.status in listOf(JobStatus.QUEUED, JobStatus.DOWNLOADING, JobStatus.PROCESSING)
+    }
+
+    private fun trackUser(chatId: String, msg: JSONObject) {
+        val from = msg.optJSONObject("from")
+        val username = from?.optString("username").orEmpty().trim()
+        val first = from?.optString("first_name").orEmpty().trim()
+        val label = when {
+            username.isNotEmpty() -> "@$username"
+            first.isNotEmpty() -> first
+            else -> "User"
+        }
+        knownUsers[chatId] = label
     }
 
     private fun handleUpdate(apiBase: String, upd: JSONObject) {
@@ -248,19 +270,31 @@ class TelegramBotEngine(
         val text = msg.optString("text", "").trim()
         if (text.isEmpty()) return
 
-        if (!isAuthorized(chatId)) {
-            HostState.log("Telegram", "Blocked unauthorized message.", LogLevel.WARN)
-            sendMessage(apiBase, chatId, "⛔ Unauthorized. This bot is locked to its owner.")
+        if (isBanned(chatId)) {
+            sendMessage(apiBase, chatId, "⛔ You have been blocked from using this bot.")
             return
         }
 
+        trackUser(chatId, msg)
+        val admin = isAdmin(chatId)
+
         when {
             text.startsWith("/start") || text.startsWith("/help") -> {
+                val adminSection = if (admin) {
+                    "\n\n<b>Admin commands:</b>\n" +
+                        "/status — Host phone status, battery &amp; URLs\n" +
+                        "/web — Remote Internet &amp; Wi-Fi Dashboard links\n" +
+                        "/users — List recent users &amp; banned count\n" +
+                        "/ban &lt;chat_id&gt; — Block a user\n" +
+                        "/unban &lt;chat_id&gt; — Unblock a user\n" +
+                        "/cancelall — Cancel all active downloads"
+                } else ""
+
                 sendMessage(
                     apiBase,
                     chatId,
-                    "🎬 <b>ClipTube Mobile Host Ready!</b>\n\n" +
-                        "Running directly on Android — send any link from <b>YouTube, Instagram, Facebook, TikTok, X, Reddit, Vimeo, SoundCloud</b>, or 1,000+ sites.\n\n" +
+                    "🎬 <b>ClipTube Bot Ready!</b>\n\n" +
+                        "Send any video or audio link from <b>YouTube, Instagram, Facebook, TikTok, X, Reddit, Vimeo, SoundCloud</b>, or 1,000+ sites.\n\n" +
                         "<b>Quick shortcuts:</b>\n" +
                         "• <code>&lt;url&gt;</code> — Pick resolution / MP3 / clip\n" +
                         "• <code>&lt;url&gt; 720p</code> — Download 720p directly\n" +
@@ -268,24 +302,51 @@ class TelegramBotEngine(
                         "• <code>&lt;url&gt; 00:10-00:30</code> — Download trimmed clip\n" +
                         "• <code>&lt;url&gt; mp3 01:00-02:15</code> — Download MP3 clip\n\n" +
                         "<b>Commands:</b>\n" +
-                        "/status — Host phone status, battery &amp; jobs\n" +
-                        "/web — Remote Internet &amp; Wi-Fi Dashboard links\n" +
-                        "/cancel — Cancel active download"
+                        "/cancel — Cancel your active download" +
+                        adminSection
                 )
             }
 
+            text.startsWith("/cancelall") -> {
+                if (!admin) {
+                    sendMessage(apiBase, chatId, "🔒 Admin only command.")
+                    return
+                }
+                var count = 0
+                for (job in downloadEngine.listJobs()) {
+                    if (downloadEngine.cancelJob(job.id)) count++
+                }
+                sendMessage(apiBase, chatId, "🛑 Cancelled <b>$count</b> active download(s).")
+            }
+
+            text.startsWith("/cancel") -> {
+                val jid = activeJobByChat[chatId]
+                if (jid != null && downloadEngine.cancelJob(jid)) {
+                    sendMessage(apiBase, chatId, "🛑 Cancelling your active download…")
+                } else {
+                    sendMessage(apiBase, chatId, "You have no active download to cancel.")
+                }
+            }
+
             text.startsWith("/status") -> {
+                if (!admin) {
+                    sendMessage(apiBase, chatId, "🔒 Admin only command.")
+                    return
+                }
                 val snap = HostState.snapshot.value
                 val bat = getBatteryPercent()
                 val internetLine = snap.publicUrl ?: "Connecting / disabled"
                 val lanLine = snap.lanUrl ?: "Not on Wi-Fi"
+                val bannedCount = settings.getBannedChatIds().size
                 sendMessage(
                     apiBase,
                     chatId,
-                    "📱 <b>ClipTube Host Status</b>\n" +
+                    "📱 <b>ClipTube Admin Status</b>\n" +
+                        "• Mode: <b>Public (admin-controlled)</b>\n" +
                         "• Engine: <code>yt-dlp ${UrlUtils.escapeHtml(snap.ytDlpVersion)}</code>\n" +
                         "• Active jobs: <b>${snap.activeCount}</b>\n" +
                         "• Completed: <b>${snap.totalCompleted}</b>\n" +
+                        "• Users seen: <b>${knownUsers.size}</b> (banned: $bannedCount)\n" +
                         "• Phone battery: <b>${if (bat >= 0) "$bat%" else "n/a"}</b>\n" +
                         "• Internet URL: <code>${UrlUtils.escapeHtml(internetLine)}</code>\n" +
                         "• Local Wi-Fi: <code>${UrlUtils.escapeHtml(lanLine)}</code>"
@@ -293,6 +354,10 @@ class TelegramBotEngine(
             }
 
             text.startsWith("/web") -> {
+                if (!admin) {
+                    sendMessage(apiBase, chatId, "🔒 Admin only command.")
+                    return
+                }
                 val snap = HostState.snapshot.value
                 val parts = mutableListOf<String>()
                 snap.publicUrl?.let {
@@ -309,13 +374,66 @@ class TelegramBotEngine(
                 }
             }
 
-            text.startsWith("/cancel") -> {
-                val jid = activeJobByChat[chatId]
-                if (jid != null && downloadEngine.cancelJob(jid)) {
-                    sendMessage(apiBase, chatId, "🛑 Cancelling active download…")
-                } else {
-                    sendMessage(apiBase, chatId, "No active Telegram download to cancel.")
+            text.startsWith("/users") -> {
+                if (!admin) {
+                    sendMessage(apiBase, chatId, "🔒 Admin only command.")
+                    return
                 }
+                val banned = settings.getBannedChatIds()
+                if (knownUsers.isEmpty()) {
+                    sendMessage(apiBase, chatId, "👥 No users tracked since startup. Banned: <b>${banned.size}</b>")
+                } else {
+                    val lines = knownUsers.entries.take(25).joinToString("\n") { (id, lbl) ->
+                        val tag = when {
+                            isAdmin(id) -> " (admin)"
+                            id in banned -> " (banned)"
+                            else -> ""
+                        }
+                        "• <code>$id</code> — ${UrlUtils.escapeHtml(lbl)}$tag"
+                    }
+                    sendMessage(
+                        apiBase,
+                        chatId,
+                        "👥 <b>Recent Users (${knownUsers.size})</b>\n$lines\n\n<i>Use /ban &lt;id&gt; or /unban &lt;id&gt;.</i>"
+                    )
+                }
+            }
+
+            text.startsWith("/ban") -> {
+                if (!admin) {
+                    sendMessage(apiBase, chatId, "🔒 Admin only command.")
+                    return
+                }
+                val targetId = text.removePrefix("/ban").trim()
+                if (targetId.isEmpty() || !targetId.matches(Regex("""^-?\d+$"""))) {
+                    sendMessage(apiBase, chatId, "Usage: <code>/ban &lt;chat_id&gt;</code>")
+                    return
+                }
+                if (isAdmin(targetId)) {
+                    sendMessage(apiBase, chatId, "Cannot ban an admin account.")
+                    return
+                }
+                settings.banChatId(targetId)
+                HostState.log("Telegram", "Admin banned user $targetId", LogLevel.WARN)
+                sendMessage(apiBase, chatId, "🚫 Banned <code>$targetId</code>.")
+            }
+
+            text.startsWith("/unban") -> {
+                if (!admin) {
+                    sendMessage(apiBase, chatId, "🔒 Admin only command.")
+                    return
+                }
+                val targetId = text.removePrefix("/unban").trim()
+                if (targetId.isEmpty()) {
+                    sendMessage(apiBase, chatId, "Usage: <code>/unban &lt;chat_id&gt;</code>")
+                    return
+                }
+                val removed = settings.unbanChatId(targetId)
+                sendMessage(
+                    apiBase,
+                    chatId,
+                    if (removed) "✅ Unbanned <code>$targetId</code>." else "<code>$targetId</code> was not banned."
+                )
             }
 
             else -> handleTextOrUrl(apiBase, chatId, text)
@@ -359,13 +477,18 @@ class TelegramBotEngine(
             return
         }
 
+        if (!isAdmin(chatId) && hasActiveJob(chatId)) {
+            sendMessage(apiBase, chatId, "⏳ You already have a download in progress. Wait for it to finish or send /cancel.")
+            return
+        }
+
         val rawUrl = urlMatch.value
         val opts = parseInlineRequest(text)
         val statusMsgId = sendMessage(apiBase, chatId, "🔎 Fetching media details &amp; qualities…")
         try {
             val info = downloadEngine.fetchVideoInfo(rawUrl)
             val key = (System.currentTimeMillis() % 10_000_000L).toString()
-            val session = BotSession(info, opts.trim, opts.startSec, opts.endSec)
+            val session = BotSession(chatId, info, opts.trim, opts.startSec, opts.endSec)
             synchronized(sessionsLock) {
                 if (sessions.size > 20) {
                     val firstKey = sessions.keys.firstOrNull()
@@ -408,11 +531,11 @@ class TelegramBotEngine(
         val msgId = msg.optLong("message_id")
         val data = cb.optString("data")
 
-        if (!isAuthorized(chatId)) {
+        if (isBanned(chatId)) {
             callApi(
                 apiBase,
                 "answerCallbackQuery",
-                JSONObject().put("callback_query_id", cbId).put("text", "Unauthorized").put("show_alert", true)
+                JSONObject().put("callback_query_id", cbId).put("text", "Blocked").put("show_alert", true)
             )
             return
         }
@@ -424,7 +547,7 @@ class TelegramBotEngine(
         if (parts[0] == "clip" && parts.size == 2) {
             val key = parts[1]
             val session = synchronized(sessionsLock) { sessions[key] }
-            if (session == null) {
+            if (session == null || (session.ownerChatId != chatId && !isAdmin(chatId))) {
                 sendMessage(apiBase, chatId, "Session expired — please send the link again.")
                 return
             }
@@ -443,7 +566,7 @@ class TelegramBotEngine(
             val kind = parts[2]
             val value = parts[3]
             val session = synchronized(sessionsLock) { sessions[key] }
-            if (session == null) {
+            if (session == null || (session.ownerChatId != chatId && !isAdmin(chatId))) {
                 sendMessage(apiBase, chatId, "Session expired — please send the link again.")
                 return
             }
@@ -641,23 +764,36 @@ class TelegramBotEngine(
         }
 
         if (file.length() > TG_MAX_UPLOAD_BYTES) {
-            val encodedName = runCatching { URLEncoder.encode(file.name, "UTF-8").replace("+", "%20") }.getOrDefault(file.name)
-            val snap = HostState.snapshot.value
-            val pinQuery = if (settings.lanPin.isNotEmpty()) "?pin=${URLEncoder.encode(settings.lanPin, "UTF-8")}" else ""
-            val remoteBase = snap.publicUrl ?: snap.lanUrl
-            val label = if (snap.publicUrl != null) "Direct Internet link" else "Direct Wi-Fi link"
-            val dlHint = remoteBase?.let { "\n$label:\n<code>$it/api/files/$encodedName$pinQuery</code>" }.orEmpty()
-            if (msgId != null) {
-                editMessage(
-                    apiBase,
-                    chatId,
-                    msgId,
-                    "✅ <b>Downloaded to host phone!</b>\n" +
-                        "<b>$titleSafe</b>\n" +
-                        "Size: <code>${job.fileSizeStr}</code> (exceeds Telegram's 50 MB bot limit).\n" +
-                        "Saved in <code>Downloads/ClipTube/</code>$dlHint\n\n" +
-                        "<i>Tip: pick a lower resolution or shorter clip to receive it right in Telegram.</i>"
-                )
+            if (isAdmin(chatId)) {
+                val encodedName = runCatching { URLEncoder.encode(file.name, "UTF-8").replace("+", "%20") }.getOrDefault(file.name)
+                val snap = HostState.snapshot.value
+                val pinQuery = if (settings.lanPin.isNotEmpty()) "?pin=${URLEncoder.encode(settings.lanPin, "UTF-8")}" else ""
+                val remoteBase = snap.publicUrl ?: snap.lanUrl
+                val label = if (snap.publicUrl != null) "Direct Internet link" else "Direct Wi-Fi link"
+                val dlHint = remoteBase?.let { "\n$label:\n<code>$it/api/files/$encodedName$pinQuery</code>" }.orEmpty()
+                if (msgId != null) {
+                    editMessage(
+                        apiBase,
+                        chatId,
+                        msgId,
+                        "✅ <b>Downloaded to host phone!</b>\n" +
+                            "<b>$titleSafe</b>\n" +
+                            "Size: <code>${job.fileSizeStr}</code> (exceeds Telegram's 50 MB bot limit).\n" +
+                            "Saved in <code>Downloads/ClipTube/</code>$dlHint\n\n" +
+                            "<i>Tip: pick a lower resolution or shorter clip to receive it right in Telegram.</i>"
+                    )
+                }
+            } else {
+                if (msgId != null) {
+                    editMessage(
+                        apiBase,
+                        chatId,
+                        msgId,
+                        "⚠️ <b>File too large for Telegram (${job.fileSizeStr})</b>\n" +
+                            "Telegram limits bot uploads to 50 MB.\n\n" +
+                            "<i>Please choose a lower resolution (e.g. 360p/480p), MP3 audio, or a shorter clip.</i>"
+                    )
+                }
             }
             return
         }

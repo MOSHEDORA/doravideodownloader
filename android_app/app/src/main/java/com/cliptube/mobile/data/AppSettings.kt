@@ -67,6 +67,25 @@ class AppSettings(context: Context) {
         cookiesFile.delete()
     }
 
+    internal fun getBannedChatIds(): Set<String> =
+        prefs.getStringSet(KEY_BANNED_CHATS, emptySet())?.toSet() ?: emptySet()
+
+    internal fun banChatId(chatId: String) {
+        val clean = chatId.trim()
+        if (clean.isEmpty()) return
+        val next = getBannedChatIds().toMutableSet().apply { add(clean) }
+        prefs.edit().putStringSet(KEY_BANNED_CHATS, next).apply()
+    }
+
+    internal fun unbanChatId(chatId: String): Boolean {
+        val clean = chatId.trim()
+        val current = getBannedChatIds()
+        if (clean !in current) return false
+        val next = current.toMutableSet().apply { remove(clean) }
+        prefs.edit().putStringSet(KEY_BANNED_CHATS, next).apply()
+        return true
+    }
+
     companion object {
         private const val KEY_TUNNEL_ENABLED = "internet_tunnel_enabled"
         private const val KEY_LAN_ENABLED = "lan_enabled"
@@ -74,5 +93,6 @@ class AppSettings(context: Context) {
         private const val KEY_LAN_PIN = "lan_pin"
         private const val KEY_AUTO_BOOT = "auto_boot"
         private const val KEY_AUDIO_BITRATE = "audio_bitrate"
+        private const val KEY_BANNED_CHATS = "tg_banned_chat_ids"
     }
 }

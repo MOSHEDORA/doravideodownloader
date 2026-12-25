@@ -78,6 +78,11 @@ class ClipTubeTelegramBot:
     def __init__(self, token: str, allowed_chat_id: str, manager: JobManager) -> None:
         self.token = token.strip()
         self.allowed_chat_id = str(allowed_chat_id).strip()
+        self.admin_chat_ids: set[str] = {
+            part.strip() for part in re.split(r"[,\s;]+", self.allowed_chat_id) if part.strip()
+        }
+        self._banned_chat_ids: set[str] = set()
+        self._known_users: dict[str, str] = {}
         self.manager = manager
         self.api_base = f"https://api.telegram.org/bot{self.token}"
         self._stop_event = threading.Event()
@@ -87,7 +92,7 @@ class ClipTubeTelegramBot:
         self._awaiting_clip_for: dict[str, str] = {}
         self._active_job_ids: dict[str, str] = {}  # chat_id -> latest job_id
         self.status: dict[str, Any] = {
-            "enabled": bool(self.token and self.allowed_chat_id),
+            "enabled": bool(self.token and self.admin_chat_ids),
             "running": False,
             "bot_username": None,
             "last_error": None,
@@ -140,8 +145,19 @@ class ClipTubeTelegramBot:
             body["reply_markup"] = reply_markup
         self._call("editMessageText", body)
 
-    def _is_authorized(self, chat_id: str | int) -> bool:
-        return str(chat_id) == self.allowed_chat_id
+    def _is_admin(self, chat_id: str | int) -> bool:
+        return str(chat_id) in self.admin_chat_ids
+
+    def _is_banned(self, chat_id: str | int) -> bool:
+        cid = str(chat_id)
+        return (cid not in self.admin_chat_ids) and (cid in self._banned_chat_ids)
+
+    def _has_active_job(self, chat_id: str) -> bool:
+        jid = self._active_job_ids.get(chat_id)
+        if not jid:
+            return False
+        job = self.manager.get_job(jid)
+        return bool(job and job.get("status") in ("queued", "downloading", "processing"))
 
     def set_webhook(self, webhook_url: str, secret_token: str | None = None) -> dict[str, Any]:
         payload: dict[str, Any] = {"url": webhook_url, "drop_pending_updates": True}
@@ -202,15 +218,30 @@ class ClipTubeTelegramBot:
         if not msg:
             return
         chat_id = str(msg.get("chat", {}).get("id", ""))
-        if not self._is_authorized(chat_id):
-            self.send_message(chat_id, "⛔ Unauthorized. This bot is locked to its owner.")
+        if self._is_banned(chat_id):
+            self.send_message(chat_id, "⛔ You have been blocked from using this bot.")
             return
+
+        sender = msg.get("from") or {}
+        label = f"@{sender['username']}" if sender.get("username") else (sender.get("first_name") or "User")
+        self._known_users[chat_id] = str(label)
+        is_admin = self._is_admin(chat_id)
 
         text = (msg.get("text") or "").strip()
         if not text:
             return
 
         if text.startswith(("/start", "/help")):
+            admin_section = (
+                "\n\n<b>Admin commands:</b>\n"
+                "/status — Engine, stats &amp; internet speed\n"
+                "/users — List recent users &amp; banned count\n"
+                "/ban &lt;chat_id&gt; — Block a user\n"
+                "/unban &lt;chat_id&gt; — Unblock a user\n"
+                "/cancelall — Cancel all active downloads"
+                if is_admin
+                else ""
+            )
             self.send_message(
                 chat_id,
                 "🎬 <b>ClipTube Bot Ready!</b>\n\n"
@@ -222,12 +253,26 @@ class ClipTubeTelegramBot:
                 "• <code>&lt;url&gt; 00:10-00:30</code> — Download video clip\n"
                 "• <code>&lt;url&gt; mp3 01:00-02:15</code> — Download MP3 clip\n\n"
                 "<b>Commands:</b>\n"
-                "/status — Engine &amp; internet speed\n"
-                "/cancel — Cancel active download",
+                "/cancel — Cancel your active download"
+                + admin_section,
             )
             return
 
+        if text.startswith("/cancelall"):
+            if not is_admin:
+                self.send_message(chat_id, "🔒 Admin only command.")
+                return
+            count = 0
+            for j in self.manager.list_jobs():
+                if self.manager.cancel_job(j["id"]):
+                    count += 1
+            self.send_message(chat_id, f"🛑 Cancelled <b>{count}</b> active download(s).")
+            return
+
         if text.startswith("/status"):
+            if not is_admin:
+                self.send_message(chat_id, "🔒 Admin only command.")
+                return
             spd = self.manager.get_measured_speed_bps()
             spd_txt = f"{format_bytes(spd)}/s" if spd else "Not measured yet"
             jobs = self.manager.list_jobs()
@@ -235,20 +280,66 @@ class ClipTubeTelegramBot:
             stats = self.manager.get_stats(limit=1)
             self.send_message(
                 chat_id,
-                f"📡 <b>ClipTube Status</b>\n"
+                f"📡 <b>ClipTube Admin Status</b>\n"
+                f"• Mode: <b>Public (admin-controlled)</b>\n"
                 f"• Total downloads: <b>{stats['total_downloads']}</b> (completed: {stats['completed_downloads']})\n"
                 f"• Active jobs: <b>{len(active)}</b>\n"
+                f"• Users seen: <b>{len(self._known_users)}</b> (banned: {len(self._banned_chat_ids)})\n"
                 f"• Measured speed: <code>{spd_txt}</code>\n"
                 f"• Downloads dir: <code>downloads/</code>",
             )
             return
 
+        if text.startswith("/users"):
+            if not is_admin:
+                self.send_message(chat_id, "🔒 Admin only command.")
+                return
+            if not self._known_users:
+                self.send_message(chat_id, f"👥 No users tracked since startup. Banned: <b>{len(self._banned_chat_ids)}</b>")
+                return
+            lines = []
+            for uid, ulbl in list(self._known_users.items())[:25]:
+                tag = " (admin)" if self._is_admin(uid) else (" (banned)" if uid in self._banned_chat_ids else "")
+                lines.append(f"• <code>{uid}</code> — {str(ulbl).replace('<', '&lt;')}{tag}")
+            self.send_message(
+                chat_id,
+                f"👥 <b>Recent Users ({len(self._known_users)})</b>\n" + "\n".join(lines) + "\n\n<i>Use /ban &lt;id&gt; or /unban &lt;id&gt;.</i>",
+            )
+            return
+
+        if text.startswith("/ban"):
+            if not is_admin:
+                self.send_message(chat_id, "🔒 Admin only command.")
+                return
+            target = text[4:].strip()
+            if not re.match(r"^-?\d+$", target):
+                self.send_message(chat_id, "Usage: <code>/ban &lt;chat_id&gt;</code>")
+                return
+            if self._is_admin(target):
+                self.send_message(chat_id, "Cannot ban an admin account.")
+                return
+            self._banned_chat_ids.add(target)
+            self.send_message(chat_id, f"🚫 Banned <code>{target}</code>.")
+            return
+
+        if text.startswith("/unban"):
+            if not is_admin:
+                self.send_message(chat_id, "🔒 Admin only command.")
+                return
+            target = text[6:].strip()
+            if target in self._banned_chat_ids:
+                self._banned_chat_ids.discard(target)
+                self.send_message(chat_id, f"✅ Unbanned <code>{target}</code>.")
+            else:
+                self.send_message(chat_id, f"<code>{target}</code> was not banned.")
+            return
+
         if text.startswith("/cancel"):
             jid = self._active_job_ids.get(chat_id)
             if jid and self.manager.cancel_job(jid):
-                self.send_message(chat_id, "🛑 Cancelling active download...")
+                self.send_message(chat_id, "🛑 Cancelling your active download...")
             else:
-                self.send_message(chat_id, "No active Telegram download to cancel.")
+                self.send_message(chat_id, "You have no active download to cancel.")
             return
 
         # Check if user is replying with a clip time range after clicking "Clip"
@@ -282,6 +373,10 @@ class ClipTubeTelegramBot:
             self.send_message(chat_id, "Send any YouTube, Instagram, Facebook, TikTok, or web video link to get started!")
             return
 
+        if not is_admin and self._has_active_job(chat_id):
+            self.send_message(chat_id, "⏳ You already have a download in progress. Wait for it to finish or send /cancel.")
+            return
+
         raw_url = url_match.group(1)
         opts = _parse_inline_request(text)
         threading.Thread(
@@ -306,6 +401,7 @@ class ClipTubeTelegramBot:
 
         key = f"{int(time.time() * 1000) % 10000000}"
         session = {
+            "owner_chat_id": chat_id,
             "info": info,
             "trim": opts["trim"],
             "start_time": opts["start_time"],
@@ -393,8 +489,8 @@ class ClipTubeTelegramBot:
         msg_id = msg.get("message_id")
         data = cb.get("data") or ""
 
-        if not self._is_authorized(chat_id):
-            self._call("answerCallbackQuery", {"callback_query_id": cb_id, "text": "Unauthorized", "show_alert": True})
+        if self._is_banned(chat_id):
+            self._call("answerCallbackQuery", {"callback_query_id": cb_id, "text": "Blocked", "show_alert": True})
             return
 
         self._call("answerCallbackQuery", {"callback_query_id": cb_id})
@@ -404,11 +500,12 @@ class ClipTubeTelegramBot:
 
         if parts[0] == "clip" and len(parts) == 2:
             key = parts[1]
-            if key not in self._sessions:
+            session = self._sessions.get(key)
+            if not session or (session.get("owner_chat_id") != chat_id and not self._is_admin(chat_id)):
                 self.send_message(chat_id, "Session expired — please send the link again.")
                 return
             self._awaiting_clip_for[chat_id] = key
-            dur = self._sessions[key]["info"].get("duration_str", "00:00")
+            dur = session["info"].get("duration_str", "00:00")
             self.send_message(
                 chat_id,
                 f"✂️ Send your <b>start</b> and <b>end</b> timestamps (max <code>{dur}</code>):\n"
@@ -419,7 +516,7 @@ class ClipTubeTelegramBot:
         if parts[0] == "dl" and len(parts) == 4:
             _, key, kind, val = parts
             session = self._sessions.get(key)
-            if not session:
+            if not session or (session.get("owner_chat_id") != chat_id and not self._is_admin(chat_id)):
                 self.send_message(chat_id, "Session expired — please send the link again.")
                 return
             info = session["info"]
@@ -583,15 +680,24 @@ class ClipTubeTelegramBot:
 
         if size > TG_MAX_UPLOAD_BYTES:
             if msg_id:
-                self.edit_message(
-                    chat_id,
-                    msg_id,
-                    f"✅ <b>Downloaded to PC!</b>\n"
-                    f"<b>{title_safe}</b>\n"
-                    f"Size: <code>{job.get('filesize_str')}</code> (exceeds Telegram's 50 MB bot upload limit).\n"
-                    f"Saved at: <code>downloads/{file_path.name}</code>\n\n"
-                    f"<i>Tip: pick a lower resolution or shorter clip to receive it directly in Telegram.</i>",
-                )
+                if self._is_admin(chat_id):
+                    self.edit_message(
+                        chat_id,
+                        msg_id,
+                        f"✅ <b>Downloaded to host!</b>\n"
+                        f"<b>{title_safe}</b>\n"
+                        f"Size: <code>{job.get('filesize_str')}</code> (exceeds Telegram's 50 MB bot upload limit).\n"
+                        f"Saved at: <code>downloads/{file_path.name}</code>\n\n"
+                        f"<i>Tip: pick a lower resolution or shorter clip to receive it directly in Telegram.</i>",
+                    )
+                else:
+                    self.edit_message(
+                        chat_id,
+                        msg_id,
+                        f"⚠️ <b>File too large for Telegram ({job.get('filesize_str')})</b>\n"
+                        f"Telegram limits bot uploads to 50 MB.\n\n"
+                        f"<i>Please pick a lower resolution (e.g. 360p/480p), MP3 audio, or a shorter clip.</i>",
+                    )
             return
 
         if msg_id:
