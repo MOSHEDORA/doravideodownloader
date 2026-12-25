@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ClipTube Host</string>
+    <string name="notif_channel_name">ClipTube Bot Host</string>
+    <string name="notif_channel_desc">Keeps the Telegram bot and LAN web dashboard running in the background.</string>
+</resources>
