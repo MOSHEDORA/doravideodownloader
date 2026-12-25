@@ -29,11 +29,14 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.QrCode2
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -43,11 +46,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -62,6 +66,7 @@ import com.cliptube.mobile.data.BotConnectionState
 import com.cliptube.mobile.data.DownloadJob
 import com.cliptube.mobile.data.JobStatus
 import com.cliptube.mobile.data.LogLevel
+import com.cliptube.mobile.data.TunnelState
 import com.cliptube.mobile.service.ClipTubeHostService
 import com.cliptube.mobile.state.HostState
 import java.text.SimpleDateFormat
@@ -69,15 +74,14 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun HostScreen(onOpenSettings: () -> Unit) {
+fun HostScreen() {
     val context = LocalContext.current
     val snap by HostState.snapshot.collectAsStateWithLifecycle()
     val jobs by HostState.jobs.collectAsStateWithLifecycle()
     val logs by HostState.logs.collectAsStateWithLifecycle()
     val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.US) }
-    val hasToken = remember(snap.serviceRunning, snap.botState) {
-        ClipTubeApp.instance.settings.telegramToken.isNotEmpty()
-    }
+
+    var showInternetQr by remember { mutableStateOf(true) }
 
     val activeJobs = remember(jobs) {
         jobs.filter { it.status in listOf(JobStatus.QUEUED, JobStatus.DOWNLOADING, JobStatus.PROCESSING) }
@@ -88,7 +92,7 @@ fun HostScreen(onOpenSettings: () -> Unit) {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Hero Power Control Card
+        // Hero Power Control Card (read-only status; Telegram creds live strictly in backend)
         item {
             Surface(
                 color = CtColors.Card,
@@ -97,108 +101,96 @@ fun HostScreen(onOpenSettings: () -> Unit) {
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                val dotColor = when {
-                                    snap.botState == BotConnectionState.ONLINE -> CtColors.Green
-                                    snap.botState == BotConnectionState.CONFLICT -> CtColors.Amber
-                                    snap.serviceRunning -> CtColors.Cyan
-                                    else -> CtColors.Muted
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(dotColor)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = if (snap.serviceRunning) "Host Service Active" else "Host Service Stopped",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 17.sp,
-                                    color = CtColors.Text
-                                )
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = when {
-                                    !snap.engineReady && snap.engineError != null -> "Engine error: ${snap.engineError}"
-                                    !snap.engineReady -> "Initializing yt-dlp + FFmpeg…"
-                                    snap.botState == BotConnectionState.ONLINE -> "Telegram @${snap.botUsername} reachable from any device"
-                                    snap.botState == BotConnectionState.CONFLICT -> "409 Conflict — stop other bot poller or clear webhook"
-                                    snap.botState == BotConnectionState.ERROR -> snap.botError ?: "Check bot token in Settings"
-                                    snap.serviceRunning -> "Connecting to Telegram…"
-                                    !hasToken -> "Add your Bot Token in Settings to enable Telegram"
-                                    else -> "Start to host Telegram bot & Wi-Fi dashboard"
-                                },
-                                fontSize = 13.sp,
-                                color = if (snap.botState == BotConnectionState.ERROR || snap.botState == BotConnectionState.CONFLICT) CtColors.Amber else CtColors.Muted
-                            )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val dotColor = when {
+                            snap.botState == BotConnectionState.ONLINE -> CtColors.Green
+                            snap.botState == BotConnectionState.CONFLICT -> CtColors.Amber
+                            snap.serviceRunning -> CtColors.Cyan
+                            else -> CtColors.Muted
                         }
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (snap.serviceRunning) "Host Service Running" else "Host Service Stopped",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp,
+                            color = CtColors.Text
+                        )
                     }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = when {
+                            !snap.engineReady && snap.engineError != null -> "Engine error: ${snap.engineError}"
+                            !snap.engineReady -> "Initializing embedded yt-dlp + FFmpeg…"
+                            snap.botState == BotConnectionState.ONLINE -> "Telegram bot online & reachable from any device on the internet"
+                            snap.botState == BotConnectionState.CONFLICT -> "Another host is polling this bot — retrying automatically"
+                            snap.botState == BotConnectionState.ERROR -> snap.botStatusNote ?: "Connection error — retrying"
+                            snap.serviceRunning -> "Connecting Telegram bot & internet tunnel…"
+                            else -> "Tap Start to bring Telegram bot & remote dashboard online"
+                        },
+                        fontSize = 13.sp,
+                        color = if (snap.botState == BotConnectionState.ERROR || snap.botState == BotConnectionState.CONFLICT) CtColors.Amber else CtColors.Muted
+                    )
 
                     Spacer(Modifier.height(14.dp))
 
-                    // Status Pills
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         StatusChip(
                             label = if (snap.engineReady) "yt-dlp ${snap.ytDlpVersion.take(12)}" else "Engine loading",
                             accent = if (snap.engineReady) CtColors.Green else CtColors.Amber
                         )
                         StatusChip(
-                            label = "${snap.activeCount} active • ${snap.totalCompleted} done",
-                            accent = if (snap.activeCount > 0) CtColors.Cyan else CtColors.Muted
+                            label = when (snap.tunnelState) {
+                                TunnelState.ONLINE -> "Internet Live"
+                                TunnelState.CONNECTING -> "Tunnel Connecting"
+                                TunnelState.ERROR -> "Tunnel Retrying"
+                                TunnelState.STOPPED -> "Internet Off"
+                            },
+                            accent = when (snap.tunnelState) {
+                                TunnelState.ONLINE -> CtColors.Green
+                                TunnelState.CONNECTING -> CtColors.Cyan
+                                TunnelState.ERROR -> CtColors.Amber
+                                TunnelState.STOPPED -> CtColors.Muted
+                            }
                         )
                     }
 
                     Spacer(Modifier.height(16.dp))
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        Button(
-                            onClick = {
-                                if (snap.serviceRunning) {
-                                    ClipTubeHostService.stop(context)
-                                } else {
-                                    ClipTubeHostService.start(context)
-                                }
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(50.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (snap.serviceRunning) Color(0xFF2B2024) else CtColors.BrandRed
-                            )
-                        ) {
-                            Icon(Icons.Rounded.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = if (snap.serviceRunning) "Stop Bot Host" else "Start Bot Host",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp
-                            )
-                        }
-                        if (!hasToken) {
-                            OutlinedButton(
-                                onClick = onOpenSettings,
-                                modifier = Modifier.height(50.dp),
-                                shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(1.dp, CtColors.Border)
-                            ) {
-                                Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = CtColors.Text)
+                    Button(
+                        onClick = {
+                            if (snap.serviceRunning) {
+                                ClipTubeHostService.stop(context)
+                            } else {
+                                ClipTubeHostService.start(context)
                             }
-                        }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (snap.serviceRunning) Color(0xFF2B2024) else CtColors.BrandRed
+                        )
+                    ) {
+                        Icon(Icons.Rounded.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (snap.serviceRunning) "Stop Host Service" else "Start Host Service",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
                     }
                 }
             }
         }
 
-        // LAN Wi-Fi QR Code Card
+        // Remote Access & QR Code Card (Public Internet HTTPS + Local Wi-Fi)
         item {
             Surface(
                 color = CtColors.Card,
@@ -210,25 +202,55 @@ fun HostScreen(onOpenSettings: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.QrCode2, contentDescription = null, tint = CtColors.BrandCoral, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Wi-Fi / LAN Dashboard", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = CtColors.Text)
+                        Text("Remote Web Dashboard", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = CtColors.Text)
                     }
-                    Spacer(Modifier.height(6.dp))
-                    val lanUrl = snap.lanUrl
-                    if (snap.lanRunning && lanUrl != null) {
-                        val qrBitmap = remember(lanUrl) { QrCodeUtil.generate(lanUrl, 420) }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = showInternetQr,
+                            onClick = { showInternetQr = true },
+                            label = { Text("Internet (Anywhere)") },
+                            leadingIcon = { Icon(Icons.Rounded.Public, null, modifier = Modifier.size(16.dp)) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = CtColors.BrandRed,
+                                selectedLabelColor = Color.White,
+                                selectedLeadingIconColor = Color.White,
+                                containerColor = CtColors.CardAlt,
+                                labelColor = CtColors.Text,
+                                iconColor = CtColors.Muted
+                            )
+                        )
+                        FilterChip(
+                            selected = !showInternetQr,
+                            onClick = { showInternetQr = false },
+                            label = { Text("Local Wi-Fi") },
+                            leadingIcon = { Icon(Icons.Rounded.Wifi, null, modifier = Modifier.size(16.dp)) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = CtColors.BrandRed,
+                                selectedLabelColor = Color.White,
+                                selectedLeadingIconColor = Color.White,
+                                containerColor = CtColors.CardAlt,
+                                labelColor = CtColors.Text,
+                                iconColor = CtColors.Muted
+                            )
+                        )
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    val activeUrl = if (showInternetQr) snap.publicUrl else snap.lanUrl
+                    if (activeUrl != null) {
+                        val qrBitmap = remember(activeUrl) { QrCodeUtil.generate(activeUrl, 420) }
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 6.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             if (qrBitmap != null) {
                                 Image(
                                     bitmap = qrBitmap.asImageBitmap(),
-                                    contentDescription = "LAN Dashboard QR Code",
+                                    contentDescription = "Remote Dashboard QR Code",
                                     modifier = Modifier
-                                        .size(116.dp)
+                                        .size(118.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(Color.White)
                                         .padding(4.dp)
@@ -236,27 +258,31 @@ fun HostScreen(onOpenSettings: () -> Unit) {
                             }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    "Scan from any phone or laptop on the same Wi-Fi:",
+                                    text = if (showInternetQr) {
+                                        "Works from ANY device & network worldwide (${snap.tunnelProvider ?: "HTTPS"}):"
+                                    } else {
+                                        "Scan from any phone or laptop on the same Wi-Fi:"
+                                    },
                                     fontSize = 12.sp,
                                     color = CtColors.Muted
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    lanUrl,
+                                    activeUrl,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp,
+                                    fontSize = 12.sp,
                                     color = CtColors.BrandCoral
                                 )
                                 if (snap.lanPinEnabled) {
-                                    Text("PIN protected", fontSize = 11.sp, color = CtColors.Amber)
+                                    Text("Protected by Access PIN", fontSize = 11.sp, color = CtColors.Amber)
                                 }
                                 Spacer(Modifier.height(8.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(
                                         onClick = {
                                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                            cm.setPrimaryClip(ClipData.newPlainText("ClipTube URL", lanUrl))
+                                            cm.setPrimaryClip(ClipData.newPlainText("ClipTube URL", activeUrl))
                                             Toast.makeText(context, "Copied URL", Toast.LENGTH_SHORT).show()
                                         },
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
@@ -271,7 +297,7 @@ fun HostScreen(onOpenSettings: () -> Unit) {
                                         onClick = {
                                             val share = Intent(Intent.ACTION_SEND).apply {
                                                 type = "text/plain"
-                                                putExtra(Intent.EXTRA_TEXT, "ClipTube Wi-Fi Dashboard: $lanUrl")
+                                                putExtra(Intent.EXTRA_TEXT, "ClipTube Remote Dashboard: $activeUrl")
                                             }
                                             context.startActivity(Intent.createChooser(share, "Share Dashboard URL"))
                                         },
@@ -288,10 +314,15 @@ fun HostScreen(onOpenSettings: () -> Unit) {
                         }
                     } else {
                         Text(
-                            text = if (snap.serviceRunning) {
-                                "Connect this phone to Wi-Fi (or turn on Hotspot) to share a local QR dashboard. Telegram bot still works over mobile data (4G/5G)!"
+                            text = if (showInternetQr) {
+                                when {
+                                    !snap.serviceRunning -> "Start the Host Service above to open a public HTTPS internet URL."
+                                    snap.tunnelState == TunnelState.CONNECTING -> "Opening secure public HTTPS tunnel (works on 4G/5G & any Wi-Fi)…"
+                                    snap.tunnelState == TunnelState.ERROR -> "Tunnel reconnecting (${snap.tunnelError ?: "network"})…"
+                                    else -> "Internet tunnel is turned off in Settings."
+                                }
                             } else {
-                                "Start the Bot Host above to launch Telegram polling and the local QR dashboard."
+                                "Connect this phone to Wi-Fi (or Hotspot) for a local LAN dashboard URL."
                             },
                             fontSize = 13.sp,
                             color = CtColors.Muted
@@ -301,7 +332,6 @@ fun HostScreen(onOpenSettings: () -> Unit) {
             }
         }
 
-        // Active Downloads Section
         if (activeJobs.isNotEmpty()) {
             item {
                 Text("Active Downloads", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = CtColors.Text)
@@ -314,7 +344,7 @@ fun HostScreen(onOpenSettings: () -> Unit) {
             }
         }
 
-        // Live Console Logs
+        // Live Activity Log
         item {
             Surface(
                 color = CtColors.Card,

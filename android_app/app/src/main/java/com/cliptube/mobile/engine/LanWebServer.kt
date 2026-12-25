@@ -34,7 +34,7 @@ class LanWebServer(
                             .put("engine_ready", snap.engineReady)
                             .put("yt_dlp_version", snap.ytDlpVersion)
                             .put("bot_state", snap.botState.name)
-                            .put("bot_username", snap.botUsername ?: JSONObject.NULL)
+                            .put("tunnel_state", snap.tunnelState.name)
                             .put("pin_required", settings.lanPin.isNotEmpty())
                             .put("active_jobs", snap.activeCount)
                             .put("completed_downloads", snap.totalCompleted)
@@ -188,7 +188,7 @@ class LanWebServer(
         val pin = settings.lanPin
         if (pin.isEmpty()) return true
         val headerPin = session.headers["x-cliptube-pin"]?.trim()
-        val queryPin = session.parms["pin"]?.trim()
+        val queryPin = session.parameters["pin"]?.firstOrNull()?.trim()
         return headerPin == pin || queryPin == pin
     }
 
@@ -227,7 +227,7 @@ class LanWebServer(
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>ClipTube LAN Dashboard</title>
+<title>ClipTube Remote Dashboard</title>
 <style>
   :root {
     --bg: #0f1115; --card: #171a21; --line: #272b36; --text: #f3f4f6;
@@ -404,7 +404,7 @@ async function poll() {
   try {
     const hr = await fetch('/api/health');
     const h = await hr.json();
-    const bot = h.bot_username ? ('@' + h.bot_username) : h.bot_state;
+    const bot = h.bot_state === 'ONLINE' ? 'Online' : h.bot_state;
     document.getElementById('statusPill').textContent = 'Bot: ' + bot + ' • yt-dlp ' + h.yt_dlp_version;
     if (h.pin_required && !pin) { document.getElementById('pinCard').classList.remove('hidden'); return; }
 

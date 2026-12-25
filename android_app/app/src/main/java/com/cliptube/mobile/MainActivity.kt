@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.cliptube.mobile.engine.UrlUtils
+import com.cliptube.mobile.service.ClipTubeHostService
 import com.cliptube.mobile.state.HostState
 import com.cliptube.mobile.ui.ClipTubeRoot
 import com.cliptube.mobile.ui.ClipTubeTheme
@@ -22,6 +23,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         requestNotificationPermissionIfNeeded()
         handleIncomingIntent(intent)
+        // Auto-start backend host service immediately (Telegram credentials are pre-filled in backend)
+        runCatching { ClipTubeHostService.start(this) }
 
         setContent {
             ClipTubeTheme {

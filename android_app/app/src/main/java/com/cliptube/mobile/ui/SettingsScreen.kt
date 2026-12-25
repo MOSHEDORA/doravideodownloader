@@ -21,15 +21,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryChargingFull
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -47,15 +42,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cliptube.mobile.ClipTubeApp
-import com.cliptube.mobile.engine.TelegramBotEngine
 import com.cliptube.mobile.service.ClipTubeHostService
 import com.cliptube.mobile.state.HostState
 import kotlinx.coroutines.Dispatchers
@@ -69,15 +60,7 @@ fun SettingsScreen() {
     val settings = remember { ClipTubeApp.instance.settings }
     val snap by HostState.snapshot.collectAsStateWithLifecycle()
 
-    var token by remember { mutableStateOf(settings.telegramToken) }
-    var showToken by remember { mutableStateOf(false) }
-    var chatIds by remember { mutableStateOf(settings.allowedChatIdsRaw) }
-    var testingToken by remember { mutableStateOf(false) }
-    var testResult by remember { mutableStateOf<String?>(null) }
-
-    var pairingEnabled by remember { mutableStateOf(settings.pairingPinEnabled) }
-    var pairingPin by remember { mutableStateOf(settings.pairingPin) }
-
+    var tunnelEnabled by remember { mutableStateOf(settings.internetTunnelEnabled) }
     var lanEnabled by remember { mutableStateOf(settings.lanEnabled) }
     var lanPort by remember { mutableStateOf(settings.lanPort.toString()) }
     var lanPin by remember { mutableStateOf(settings.lanPin) }
@@ -92,180 +75,41 @@ fun SettingsScreen() {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Telegram Bot Credentials
+        // Remote Access (Internet HTTPS Tunnel + Local Wi-Fi)
         item {
-            SettingsCard("Telegram Bot Connection") {
-                Text(
-                    "Enter your @BotFather token and allowed Chat IDs. Credentials are stored privately on this device only.",
-                    fontSize = 12.sp,
-                    color = CtColors.Muted
-                )
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = token,
-                    onValueChange = { token = it },
-                    singleLine = true,
-                    label = { Text("Bot Token") },
-                    visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        IconButton(onClick = { showToken = !showToken }) {
-                            Icon(
-                                if (showToken) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                contentDescription = "Toggle token visibility",
-                                tint = CtColors.Muted
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = settingsFieldColors()
-                )
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = chatIds,
-                    onValueChange = { chatIds = it },
-                    singleLine = true,
-                    label = { Text("Authorized Chat IDs (comma-separated)") },
-                    placeholder = { Text("e.g. 660352791, 123456789") },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = settingsFieldColors()
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(
-                        onClick = {
-                            testingToken = true
-                            testResult = null
-                            scope.launch {
-                                val res = withContext(Dispatchers.IO) {
-                                    TelegramBotEngine(context, settings, ClipTubeApp.instance.downloadEngine).verifyToken(token)
-                                }
-                                testingToken = false
-                                testResult = res.fold(
-                                    onSuccess = { "✅ Connected: $it" },
-                                    onFailure = { "❌ ${it.message}" }
-                                )
-                            }
-                        },
-                        enabled = !testingToken,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, CtColors.Border)
-                    ) {
-                        if (testingToken) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        } else {
-                            Text("Test Token")
-                        }
-                    }
-                    Button(
-                        onClick = {
-                            settings.telegramToken = token
-                            settings.allowedChatIdsRaw = chatIds
-                            ClipTubeHostService.restartBot(context)
-                            Toast.makeText(context, "Saved Telegram settings", Toast.LENGTH_SHORT).show()
-                        },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = CtColors.BrandRed)
-                    ) {
-                        Icon(Icons.Rounded.Save, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Save & Apply", fontWeight = FontWeight.Bold)
-                    }
-                }
-                testResult?.let {
-                    Spacer(Modifier.height(6.dp))
-                    Text(it, fontSize = 12.sp, color = if (it.startsWith("✅")) CtColors.Green else CtColors.Error)
-                }
-                Spacer(Modifier.height(6.dp))
-                OutlinedButton(
-                    onClick = {
-                        scope.launch {
-                            val res = withContext(Dispatchers.IO) {
-                                TelegramBotEngine(context, settings, ClipTubeApp.instance.downloadEngine).deleteWebhook(token)
-                            }
-                            res.onSuccess {
-                                Toast.makeText(context, "Cloud webhook cleared — mobile polling ready!", Toast.LENGTH_SHORT).show()
-                                ClipTubeHostService.restartBot(context)
-                            }.onFailure {
-                                Toast.makeText(context, "Error: ${it.message}", Toast.LENGTH_LONG).show()
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, CtColors.Border)
-                ) {
-                    Text("Switch from Webhook → Mobile Polling", fontSize = 12.5.sp)
-                }
-            }
-        }
-
-        // Multi-device Pairing PIN
-        item {
-            SettingsCard("Multi-Device Telegram Pairing") {
+            SettingsCard("Remote Access (Internet & Wi-Fi)") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Allow /pair <PIN>", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = CtColors.Text)
+                        Text("Internet HTTPS Tunnel", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = CtColors.Text)
                         Text(
-                            "Let other Telegram accounts authorize themselves using this 6-digit PIN.",
+                            "Expose the dashboard over a public HTTPS URL so devices anywhere on the internet can connect.",
                             fontSize = 12.sp,
                             color = CtColors.Muted
                         )
                     }
                     Switch(
-                        checked = pairingEnabled,
+                        checked = tunnelEnabled,
                         onCheckedChange = {
-                            pairingEnabled = it
-                            settings.pairingPinEnabled = it
+                            tunnelEnabled = it
+                            settings.internetTunnelEnabled = it
+                            ClipTubeHostService.refreshTunnel(context)
                         },
                         colors = switchColors()
                     )
                 }
-                if (pairingEnabled) {
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "PIN: $pairingPin",
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp,
-                            color = CtColors.BrandCoral
-                        )
-                        OutlinedButton(
-                            onClick = { pairingPin = settings.regeneratePairingPin() },
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, CtColors.Border)
-                        ) {
-                            Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("New PIN")
-                        }
-                    }
-                }
-            }
-        }
-
-        // LAN Web Dashboard
-        item {
-            SettingsCard("Wi-Fi / LAN Web Dashboard") {
+                Spacer(Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Enable LAN Server", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = CtColors.Text)
-                        Text("Serve browser dashboard & QR code on local Wi-Fi.", fontSize = 12.sp, color = CtColors.Muted)
+                        Text("Local Wi-Fi Access", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = CtColors.Text)
+                        Text("Also allow direct connections from devices on the same Wi-Fi.", fontSize = 12.sp, color = CtColors.Muted)
                     }
                     Switch(
                         checked = lanEnabled,
@@ -292,7 +136,7 @@ fun SettingsScreen() {
                         value = lanPin,
                         onValueChange = { lanPin = it },
                         singleLine = true,
-                        label = { Text("Optional Access PIN") },
+                        label = { Text("Dashboard Access PIN (recommended)") },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
                         colors = settingsFieldColors()
@@ -304,13 +148,13 @@ fun SettingsScreen() {
                         settings.lanPort = lanPort.toIntOrNull() ?: 5050
                         settings.lanPin = lanPin
                         ClipTubeHostService.refreshLan(context)
-                        Toast.makeText(context, "LAN server updated", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Remote access settings saved", Toast.LENGTH_SHORT).show()
                     },
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = CtColors.CardAlt),
+                    colors = ButtonDefaults.buttonColors(containerColor = CtColors.BrandRed),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Apply LAN Settings", color = CtColors.Text)
+                    Text("Save Remote Access Settings", fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -325,7 +169,7 @@ fun SettingsScreen() {
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Auto-start on Reboot", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = CtColors.Text)
-                        Text("Resume Telegram bot automatically after phone restarts.", fontSize = 12.sp, color = CtColors.Muted)
+                        Text("Resume bot & internet tunnel automatically after phone restarts.", fontSize = 12.sp, color = CtColors.Muted)
                     }
                     Switch(
                         checked = autoBoot,
@@ -357,7 +201,7 @@ fun SettingsScreen() {
                 ) {
                     Icon(Icons.Rounded.BatteryChargingFull, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Disable Battery Optimization (Keep Bot Alive)")
+                    Text("Disable Battery Optimization (Keep Alive)")
                 }
                 Spacer(Modifier.height(10.dp))
                 Button(

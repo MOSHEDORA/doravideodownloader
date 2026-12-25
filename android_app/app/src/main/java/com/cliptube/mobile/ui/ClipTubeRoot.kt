@@ -129,7 +129,7 @@ fun ClipTubeRoot() {
                 .padding(padding)
         ) {
             when (selectedTab) {
-                0 -> HostScreen(onOpenSettings = { selectedTab = 3 })
+                0 -> HostScreen()
                 1 -> DownloaderScreen()
                 2 -> FilesScreen()
                 3 -> SettingsScreen()

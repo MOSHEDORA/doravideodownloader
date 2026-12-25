@@ -86,6 +86,8 @@ data class HistoryItem(
 
 enum class BotConnectionState { STOPPED, STARTING, ONLINE, CONFLICT, ERROR }
 
+enum class TunnelState { STOPPED, CONNECTING, ONLINE, ERROR }
+
 @Immutable
 data class HostSnapshot(
     val engineReady: Boolean = false,
@@ -93,12 +95,15 @@ data class HostSnapshot(
     val ytDlpVersion: String = "bundled",
     val serviceRunning: Boolean = false,
     val botState: BotConnectionState = BotConnectionState.STOPPED,
-    val botUsername: String? = null,
-    val botError: String? = null,
+    val botStatusNote: String? = null,
     val lanRunning: Boolean = false,
     val lanUrl: String? = null,
     val lanPort: Int = 5050,
     val lanPinEnabled: Boolean = false,
+    val tunnelState: TunnelState = TunnelState.STOPPED,
+    val publicUrl: String? = null,
+    val tunnelProvider: String? = null,
+    val tunnelError: String? = null,
     val activeCount: Int = 0,
     val totalCompleted: Int = 0,
     val lastPollMs: Long = 0L

@@ -14,10 +14,11 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.cliptube.mobile.ClipTubeApp
 import com.cliptube.mobile.MainActivity
-import com.cliptube.mobile.R
 import com.cliptube.mobile.data.BotConnectionState
 import com.cliptube.mobile.data.LogLevel
+import com.cliptube.mobile.data.TunnelState
 import com.cliptube.mobile.engine.LanWebServer
+import com.cliptube.mobile.engine.PublicTunnelManager
 import com.cliptube.mobile.engine.TelegramBotEngine
 import com.cliptube.mobile.engine.UrlUtils
 import com.cliptube.mobile.state.HostState
@@ -35,6 +36,7 @@ class ClipTubeHostService : Service() {
     private var wifiLock: WifiManager.WifiLock? = null
     private var botEngine: TelegramBotEngine? = null
     private var lanServer: LanWebServer? = null
+    private var publicTunnel: PublicTunnelManager? = null
     private var isStarted = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -42,17 +44,17 @@ class ClipTubeHostService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
-                ClipTubeApp.instance.settings.serviceDesiredRunning = false
                 stopHost()
                 stopSelf()
                 return START_NOT_STICKY
             }
             ACTION_REFRESH_LAN -> {
                 restartLanServer()
+                restartTunnelIfNeeded()
                 return START_STICKY
             }
-            ACTION_RESTART_BOT -> {
-                restartBot()
+            ACTION_REFRESH_TUNNEL -> {
+                restartTunnelIfNeeded()
                 return START_STICKY
             }
             else -> {
@@ -73,11 +75,10 @@ class ClipTubeHostService : Service() {
         if (isStarted) return
         isStarted = true
         val app = ClipTubeApp.instance
-        app.settings.serviceDesiredRunning = true
 
         acquireLocks()
         HostState.updateSnapshot { it.copy(serviceRunning = true) }
-        HostState.log("Host", "Foreground service started.", LogLevel.OK)
+        HostState.log("Host", "Foreground host service started.", LogLevel.OK)
 
         serviceScope.launch {
             app.downloadEngine.ensureInitialized()
@@ -85,6 +86,7 @@ class ClipTubeHostService : Service() {
 
         botEngine = TelegramBotEngine(this, app.settings, app.downloadEngine).also { it.start() }
         startLanServerIfEnabled()
+        restartTunnelIfNeeded()
 
         serviceScope.launch {
             while (isActive && isStarted) {
@@ -97,7 +99,7 @@ class ClipTubeHostService : Service() {
 
     private fun startLanServerIfEnabled() {
         val app = ClipTubeApp.instance
-        if (!app.settings.lanEnabled) {
+        if (!app.settings.lanEnabled && !app.settings.internetTunnelEnabled) {
             HostState.updateSnapshot { it.copy(lanRunning = false, lanUrl = null, lanPinEnabled = false) }
             return
         }
@@ -107,7 +109,7 @@ class ClipTubeHostService : Service() {
                 start(5000, false)
             }
             val ip = UrlUtils.getLocalIpv4(this)
-            val url = ip?.let { "http://$it:$port" }
+            val url = if (app.settings.lanEnabled) ip?.let { "http://$it:$port" } else null
             HostState.updateSnapshot {
                 it.copy(
                     lanRunning = true,
@@ -116,10 +118,23 @@ class ClipTubeHostService : Service() {
                     lanPinEnabled = app.settings.lanPin.isNotEmpty()
                 )
             }
-            HostState.log("LAN", "Web Dashboard listening on ${url ?: "0.0.0.0:$port"}", LogLevel.OK)
+            HostState.log("Server", "Dashboard server listening on port $port", LogLevel.OK)
         } catch (e: Throwable) {
             HostState.updateSnapshot { it.copy(lanRunning = false, lanUrl = null) }
-            HostState.log("LAN", "Failed to start port $port: ${e.message}", LogLevel.ERROR)
+            HostState.log("Server", "Failed to start port $port: ${e.message}", LogLevel.ERROR)
+        }
+    }
+
+    private fun restartTunnelIfNeeded() {
+        val app = ClipTubeApp.instance
+        publicTunnel?.stop()
+        publicTunnel = null
+        if (app.settings.internetTunnelEnabled) {
+            publicTunnel = PublicTunnelManager { app.settings.lanPort }.also { it.start() }
+        } else {
+            HostState.updateSnapshot {
+                it.copy(tunnelState = TunnelState.STOPPED, publicUrl = null, tunnelProvider = null, tunnelError = null)
+            }
         }
     }
 
@@ -130,19 +145,12 @@ class ClipTubeHostService : Service() {
         updateNotification()
     }
 
-    private fun restartBot() {
-        botEngine?.stop()
-        val app = ClipTubeApp.instance
-        botEngine = TelegramBotEngine(this, app.settings, app.downloadEngine).also { it.start() }
-        updateNotification()
-    }
-
     private fun refreshLanAddress() {
         val app = ClipTubeApp.instance
         if (lanServer != null) {
             val ip = UrlUtils.getLocalIpv4(this)
             val port = app.settings.lanPort
-            val url = ip?.let { "http://$it:$port" }
+            val url = if (app.settings.lanEnabled) ip?.let { "http://$it:$port" } else null
             HostState.updateSnapshot {
                 it.copy(
                     lanRunning = true,
@@ -156,6 +164,8 @@ class ClipTubeHostService : Service() {
 
     private fun stopHost() {
         isStarted = false
+        publicTunnel?.stop()
+        publicTunnel = null
         botEngine?.stop()
         botEngine = null
         runCatching { lanServer?.stop() }
@@ -165,6 +175,9 @@ class ClipTubeHostService : Service() {
             it.copy(
                 serviceRunning = false,
                 botState = BotConnectionState.STOPPED,
+                botStatusNote = null,
+                tunnelState = TunnelState.STOPPED,
+                publicUrl = null,
                 lanRunning = false,
                 lanUrl = null
             )
@@ -205,16 +218,21 @@ class ClipTubeHostService : Service() {
     private fun updateNotification() {
         val snap = HostState.snapshot.value
         val botText = when (snap.botState) {
-            BotConnectionState.ONLINE -> "Bot @${snap.botUsername ?: "online"}"
-            BotConnectionState.STARTING -> "Bot connecting…"
-            BotConnectionState.CONFLICT -> "Bot 409 conflict"
-            BotConnectionState.ERROR -> "Bot needs setup"
-            BotConnectionState.STOPPED -> "Bot stopped"
+            BotConnectionState.ONLINE -> "Telegram online"
+            BotConnectionState.STARTING -> "Telegram connecting…"
+            BotConnectionState.CONFLICT -> "Telegram 409 conflict"
+            BotConnectionState.ERROR -> "Telegram error"
+            BotConnectionState.STOPPED -> "Telegram stopped"
         }
-        val lanText = snap.lanUrl?.let { " • $it" } ?: if (snap.lanRunning) " • LAN :${snap.lanPort}" else ""
+        val remoteText = when {
+            snap.publicUrl != null -> " • Internet live"
+            snap.tunnelState == TunnelState.CONNECTING -> " • Tunnel connecting…"
+            snap.lanUrl != null -> " • Wi-Fi ready"
+            else -> ""
+        }
         val jobsText = if (snap.activeCount > 0) " • ${snap.activeCount} downloading" else ""
-        val nm = getSystemService(NotificationManagerCompatHelper.CLASS)
-        nm?.notify(NOTIF_ID, buildNotification("$botText$lanText$jobsText"))
+        val nm = getSystemService(android.app.NotificationManager::class.java)
+        nm?.notify(NOTIF_ID, buildNotification("$botText$remoteText$jobsText"))
     }
 
     private fun buildNotification(content: String): Notification {
@@ -247,16 +265,12 @@ class ClipTubeHostService : Service() {
         super.onDestroy()
     }
 
-    private object NotificationManagerCompatHelper {
-        val CLASS = android.app.NotificationManager::class.java
-    }
-
     companion object {
         private const val NOTIF_ID = 5050
         const val ACTION_START = "com.cliptube.mobile.action.START"
         const val ACTION_STOP = "com.cliptube.mobile.action.STOP"
         const val ACTION_REFRESH_LAN = "com.cliptube.mobile.action.REFRESH_LAN"
-        const val ACTION_RESTART_BOT = "com.cliptube.mobile.action.RESTART_BOT"
+        const val ACTION_REFRESH_TUNNEL = "com.cliptube.mobile.action.REFRESH_TUNNEL"
 
         fun start(context: Context) {
             val intent = Intent(context, ClipTubeHostService::class.java).apply { action = ACTION_START }
@@ -274,9 +288,9 @@ class ClipTubeHostService : Service() {
             context.startService(intent)
         }
 
-        fun restartBot(context: Context) {
+        fun refreshTunnel(context: Context) {
             if (!HostState.snapshot.value.serviceRunning) return
-            val intent = Intent(context, ClipTubeHostService::class.java).apply { action = ACTION_RESTART_BOT }
+            val intent = Intent(context, ClipTubeHostService::class.java).apply { action = ACTION_REFRESH_TUNNEL }
             context.startService(intent)
         }
     }

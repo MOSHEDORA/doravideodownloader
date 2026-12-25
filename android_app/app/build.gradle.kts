@@ -4,6 +4,31 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+fun readBackendSetting(key: String): String {
+    System.getenv(key)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+    val candidates = listOf(
+        rootProject.file("../.env"),
+        rootProject.file("../.env.example")
+    )
+    for (file in candidates) {
+        if (!file.isFile) continue
+        for (rawLine in file.readLines(Charsets.UTF_8)) {
+            val line = rawLine.trim()
+            if (line.isEmpty() || line.startsWith("#")) continue
+            val eq = line.indexOf('=')
+            if (eq <= 0) continue
+            val k = line.substring(0, eq).trim()
+            if (k == key) {
+                return line.substring(eq + 1).trim().trim('"', '\'')
+            }
+        }
+    }
+    return ""
+}
+
+fun escapeBuildConfigString(value: String): String =
+    "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
 android {
     namespace = "com.cliptube.mobile"
     compileSdk = 35
@@ -12,8 +37,12 @@ android {
         applicationId = "com.cliptube.mobile"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
+
+        // Backend-only Telegram credentials injected at compile time (never exposed to frontend UI)
+        buildConfigField("String", "TELEGRAM_TOKEN", escapeBuildConfigString(readBackendSetting("TELEGRAM_TOKEN")))
+        buildConfigField("String", "TELEGRAM_CHAT_ID", escapeBuildConfigString(readBackendSetting("TELEGRAM_CHAT_ID")))
 
         ndk {
             // arm64-v8a covers virtually all modern Android phones while keeping APK size reasonable.
@@ -58,7 +87,8 @@ android {
             excludes += listOf(
                 "/META-INF/{AL2.0,LGPL2.1}",
                 "META-INF/INDEX.LIST",
-                "META-INF/DEPENDENCIES"
+                "META-INF/DEPENDENCIES",
+                "META-INF/versions/9/module-info.class"
             )
         }
     }
@@ -90,10 +120,13 @@ dependencies {
     // HTTP client for Telegram Bot API long-polling & media uploads
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
-    // Embedded LAN Web Dashboard HTTP server
+    // Embedded HTTP dashboard server (exposed on both LAN & public internet tunnel)
     implementation("org.nanohttpd:nanohttpd:2.3.1")
 
-    // Offline QR code generation for LAN Wi-Fi sharing
+    // Pure-Java SSH reverse tunnel (localhost.run / Pinggy) for public HTTPS internet access
+    implementation("com.github.mwiede:jsch:2.28.9")
+
+    // Offline QR code generation for Internet & LAN dashboard sharing
     implementation("com.google.zxing:core:3.5.3")
 
     // Async thumbnail previews

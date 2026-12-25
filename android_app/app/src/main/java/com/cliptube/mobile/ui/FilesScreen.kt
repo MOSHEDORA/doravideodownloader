@@ -20,9 +20,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
@@ -158,7 +158,7 @@ private fun FileRow(
                 )
             }
             IconButton(onClick = onOpen) {
-                Icon(Icons.Rounded.OpenInNew, contentDescription = "Open", tint = CtColors.Text, modifier = Modifier.size(19.dp))
+                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = "Open", tint = CtColors.Text, modifier = Modifier.size(19.dp))
             }
             IconButton(onClick = onShare) {
                 Icon(Icons.Rounded.Share, contentDescription = "Share", tint = CtColors.Text, modifier = Modifier.size(19.dp))

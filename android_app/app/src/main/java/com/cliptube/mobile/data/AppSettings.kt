@@ -2,56 +2,32 @@ package com.cliptube.mobile.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.cliptube.mobile.BuildConfig
 import java.io.File
-import java.security.SecureRandom
 
 class AppSettings(context: Context) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences("cliptube_host_prefs", Context.MODE_PRIVATE)
     private val appContext = context.applicationContext
 
-    var telegramToken: String
-        get() = prefs.getString(KEY_TG_TOKEN, "")?.trim().orEmpty()
-        set(value) = prefs.edit().putString(KEY_TG_TOKEN, value.trim()).apply()
+    // Backend-only read-only Telegram configuration auto-filled from BuildConfig (no frontend access)
+    internal val telegramToken: String
+        get() = BuildConfig.TELEGRAM_TOKEN.trim()
 
-    /** Comma-separated Telegram chat IDs allowed to use the bot (e.g. "660352791,123456789"). */
-    var allowedChatIdsRaw: String
-        get() = prefs.getString(KEY_TG_CHAT_IDS, "")?.trim().orEmpty()
-        set(value) = prefs.edit().putString(KEY_TG_CHAT_IDS, value.trim()).apply()
-
-    fun getAllowedChatIds(): Set<String> =
-        allowedChatIdsRaw
+    internal fun getAllowedChatIds(): Set<String> =
+        BuildConfig.TELEGRAM_CHAT_ID
             .split(',', ' ', '\n', ';')
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .toSet()
 
-    fun addAllowedChatId(chatId: String) {
-        val clean = chatId.trim()
-        if (clean.isEmpty()) return
-        val next = getAllowedChatIds().toMutableSet().apply { add(clean) }
-        allowedChatIdsRaw = next.joinToString(", ")
-    }
+    internal val hasBackendTelegramConfig: Boolean
+        get() = telegramToken.isNotEmpty() && getAllowedChatIds().isNotEmpty()
 
-    /** Optional 6-digit PIN allowing other Telegram devices to authorize via `/pair <PIN>`. */
-    var pairingPinEnabled: Boolean
-        get() = prefs.getBoolean(KEY_PAIR_ENABLED, false)
-        set(value) = prefs.edit().putBoolean(KEY_PAIR_ENABLED, value).apply()
-
-    var pairingPin: String
-        get() {
-            val saved = prefs.getString(KEY_PAIR_PIN, "").orEmpty()
-            if (saved.length == 6) return saved
-            return regeneratePairingPin()
-        }
-        set(value) = prefs.edit().putString(KEY_PAIR_PIN, value.trim()).apply()
-
-    fun regeneratePairingPin(): String {
-        val rng = SecureRandom()
-        val pin = (100000 + rng.nextInt(900000)).toString()
-        pairingPin = pin
-        return pin
-    }
+    /** Automatically creates a public HTTPS internet tunnel so devices on any network can connect. */
+    var internetTunnelEnabled: Boolean
+        get() = prefs.getBoolean(KEY_TUNNEL_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_TUNNEL_ENABLED, value).apply()
 
     var lanEnabled: Boolean
         get() = prefs.getBoolean(KEY_LAN_ENABLED, true)
@@ -66,12 +42,8 @@ class AppSettings(context: Context) {
         set(value) = prefs.edit().putString(KEY_LAN_PIN, value.trim()).apply()
 
     var autoStartOnBoot: Boolean
-        get() = prefs.getBoolean(KEY_AUTO_BOOT, false)
+        get() = prefs.getBoolean(KEY_AUTO_BOOT, true)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_BOOT, value).apply()
-
-    var serviceDesiredRunning: Boolean
-        get() = prefs.getBoolean(KEY_WAS_RUNNING, false)
-        set(value) = prefs.edit().putBoolean(KEY_WAS_RUNNING, value).apply()
 
     var defaultAudioBitrate: String
         get() = prefs.getString(KEY_AUDIO_BITRATE, "192") ?: "192"
@@ -96,15 +68,11 @@ class AppSettings(context: Context) {
     }
 
     companion object {
-        private const val KEY_TG_TOKEN = "tg_token"
-        private const val KEY_TG_CHAT_IDS = "tg_chat_ids"
-        private const val KEY_PAIR_ENABLED = "pair_enabled"
-        private const val KEY_PAIR_PIN = "pair_pin"
+        private const val KEY_TUNNEL_ENABLED = "internet_tunnel_enabled"
         private const val KEY_LAN_ENABLED = "lan_enabled"
         private const val KEY_LAN_PORT = "lan_port"
         private const val KEY_LAN_PIN = "lan_pin"
         private const val KEY_AUTO_BOOT = "auto_boot"
-        private const val KEY_WAS_RUNNING = "was_running"
         private const val KEY_AUDIO_BITRATE = "audio_bitrate"
     }
 }

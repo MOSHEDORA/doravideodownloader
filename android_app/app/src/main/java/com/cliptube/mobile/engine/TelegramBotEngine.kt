@@ -20,12 +20,18 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
+/**
+ * Backend-only Telegram Bot long-polling engine.
+ * Credentials are read strictly from compile-time BuildConfig via AppSettings
+ * and are never exposed to or editable from the app frontend or web dashboard.
+ */
 class TelegramBotEngine(
     private val context: Context,
     private val settings: AppSettings,
@@ -70,14 +76,14 @@ class TelegramBotEngine(
             HostState.updateSnapshot {
                 it.copy(
                     botState = BotConnectionState.ERROR,
-                    botError = "No Bot Token configured. Add one in Settings."
+                    botStatusNote = "Backend Telegram config missing in build."
                 )
             }
-            HostState.log("Telegram", "No Bot Token set — LAN server can still run.", LogLevel.WARN)
+            HostState.log("Telegram", "Backend Telegram credentials missing in this build.", LogLevel.ERROR)
             return
         }
         HostState.updateSnapshot {
-            it.copy(botState = BotConnectionState.STARTING, botError = null)
+            it.copy(botState = BotConnectionState.STARTING, botStatusNote = "Connecting…")
         }
         pollThread = Thread({ runPollLoop(token) }, "ClipTubeTelegramPoller").apply {
             isDaemon = true
@@ -90,83 +96,37 @@ class TelegramBotEngine(
         pollThread?.interrupt()
         pollThread = null
         HostState.updateSnapshot {
-            it.copy(botState = BotConnectionState.STOPPED, botError = null)
+            it.copy(botState = BotConnectionState.STOPPED, botStatusNote = null)
         }
         HostState.log("Telegram", "Bot polling stopped.")
-    }
-
-    /** Utility used by Settings screen "Test Token" button. */
-    fun verifyToken(token: String): Result<String> {
-        val clean = token.trim()
-        if (clean.isEmpty()) return Result.failure(IllegalArgumentException("Token is empty."))
-        return try {
-            val req = Request.Builder()
-                .url("https://api.telegram.org/bot$clean/getMe")
-                .get()
-                .build()
-            client.newCall(req).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
-                val json = JSONObject(body)
-                if (!json.optBoolean("ok")) {
-                    val desc = json.optString("description", "HTTP ${resp.code}")
-                    return Result.failure(RuntimeException(desc))
-                }
-                val username = json.getJSONObject("result").optString("username", "bot")
-                Result.success("@$username")
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
-
-    /** Clears any active cloud webhook so mobile long-polling can receive updates directly. */
-    fun deleteWebhook(token: String): Result<Unit> {
-        val clean = token.trim()
-        if (clean.isEmpty()) return Result.failure(IllegalArgumentException("Token is empty."))
-        return try {
-            val body = JSONObject().put("drop_pending_updates", false).toString()
-                .toRequestBody(JSON_MEDIA)
-            val req = Request.Builder()
-                .url("https://api.telegram.org/bot$clean/deleteWebhook")
-                .post(body)
-                .build()
-            client.newCall(req).execute().use { resp ->
-                val json = JSONObject(resp.body?.string().orEmpty())
-                if (json.optBoolean("ok")) Result.success(Unit)
-                else Result.failure(RuntimeException(json.optString("description", "HTTP ${resp.code}")))
-            }
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
     }
 
     private fun runPollLoop(token: String) {
         val apiBase = "https://api.telegram.org/bot$token"
         val meResp = callApi(apiBase, "getMe", JSONObject())
         if (meResp == null || !meResp.json.optBoolean("ok")) {
-            val err = meResp?.json?.optString("description")?.takeIf { it.isNotBlank() }
-                ?: "Could not verify bot token (check internet/token)."
             HostState.updateSnapshot {
-                it.copy(botState = BotConnectionState.ERROR, botError = err)
+                it.copy(
+                    botState = BotConnectionState.ERROR,
+                    botStatusNote = "Could not connect to Telegram API (check internet)."
+                )
             }
-            HostState.log("Telegram", "Connect failed: $err", LogLevel.ERROR)
+            HostState.log("Telegram", "Could not connect to Telegram API (check network).", LogLevel.ERROR)
             running.set(false)
             return
         }
 
-        val username = meResp.json.getJSONObject("result").optString("username", "bot")
         HostState.updateSnapshot {
             it.copy(
                 botState = BotConnectionState.ONLINE,
-                botUsername = username,
-                botError = null,
+                botStatusNote = "Connected via internet long-polling",
                 lastPollMs = System.currentTimeMillis()
             )
         }
-        HostState.log("Telegram", "@$username online (direct long-polling)", LogLevel.OK)
+        HostState.log("Telegram", "Bot online (backend auto-configured).", LogLevel.OK)
 
         var offset = 0L
-        // Skip stale backlog before this phone started hosting
+        var clearedWebhookOnce = false
         val initUpdates = callApi(apiBase, "getUpdates", JSONObject().put("offset", -1).put("timeout", 1))
         if (initUpdates != null && initUpdates.json.optBoolean("ok")) {
             val arr = initUpdates.json.optJSONArray("result")
@@ -193,20 +153,32 @@ class TelegramBotEngine(
 
                 if (res.httpCode == 409) {
                     val desc = res.json.optString("description", "Conflict: another instance or webhook is active.")
-                    HostState.updateSnapshot {
-                        it.copy(botState = BotConnectionState.CONFLICT, botError = desc)
+                    if (!clearedWebhookOnce && desc.contains("webhook", ignoreCase = true)) {
+                        clearedWebhookOnce = true
+                        HostState.log("Telegram", "Webhook detected — switching automatically to mobile polling…", LogLevel.WARN)
+                        callApi(apiBase, "deleteWebhook", JSONObject().put("drop_pending_updates", false))
+                        sleepInterruptible(1500L)
+                        continue
                     }
-                    HostState.log("Telegram", "409 Conflict: $desc", LogLevel.WARN)
+                    HostState.updateSnapshot {
+                        it.copy(
+                            botState = BotConnectionState.CONFLICT,
+                            botStatusNote = "Another host is polling this bot right now."
+                        )
+                    }
+                    HostState.log("Telegram", "409 Conflict — retrying shortly.", LogLevel.WARN)
                     sleepInterruptible(8000L)
                     continue
                 }
 
                 if (!res.json.optBoolean("ok")) {
-                    val desc = res.json.optString("description", "HTTP ${res.httpCode}")
                     HostState.updateSnapshot {
-                        it.copy(botState = BotConnectionState.ERROR, botError = desc)
+                        it.copy(
+                            botState = BotConnectionState.ERROR,
+                            botStatusNote = "Telegram API error (HTTP ${res.httpCode})."
+                        )
                     }
-                    HostState.log("Telegram", "API error: $desc", LogLevel.ERROR)
+                    HostState.log("Telegram", "API error (HTTP ${res.httpCode}).", LogLevel.ERROR)
                     sleepInterruptible(6000L)
                     continue
                 }
@@ -215,7 +187,7 @@ class TelegramBotEngine(
                 HostState.updateSnapshot {
                     it.copy(
                         botState = BotConnectionState.ONLINE,
-                        botError = null,
+                        botStatusNote = "Connected via internet long-polling",
                         lastPollMs = System.currentTimeMillis()
                     )
                 }
@@ -239,7 +211,7 @@ class TelegramBotEngine(
         }
 
         HostState.updateSnapshot {
-            it.copy(botState = BotConnectionState.STOPPED)
+            it.copy(botState = BotConnectionState.STOPPED, botStatusNote = null)
         }
     }
 
@@ -253,7 +225,6 @@ class TelegramBotEngine(
 
     private fun isAuthorized(chatId: String): Boolean {
         val allowed = settings.getAllowedChatIds()
-        // If no Chat IDs were entered yet, lock out random users until owner pairs or enters ID
         if (allowed.isEmpty()) return false
         return chatId in allowed
     }
@@ -268,29 +239,9 @@ class TelegramBotEngine(
         val text = msg.optString("text", "").trim()
         if (text.isEmpty()) return
 
-        // Pairing command lets additional devices/users unlock the bot with the in-app 6-digit PIN
-        if (text.startsWith("/pair")) {
-            val pin = text.removePrefix("/pair").trim()
-            if (settings.pairingPinEnabled && pin.isNotEmpty() && pin == settings.pairingPin) {
-                settings.addAllowedChatId(chatId)
-                HostState.log("Telegram", "Paired new chat ID: $chatId", LogLevel.OK)
-                sendMessage(apiBase, chatId, "✅ <b>Device paired!</b> Your Chat ID (<code>$chatId</code>) is now authorized.")
-            } else if (!settings.pairingPinEnabled) {
-                sendMessage(apiBase, chatId, "🔒 Pairing mode is disabled on the host phone. Enable it in Settings or add Chat ID <code>$chatId</code>.")
-            } else {
-                sendMessage(apiBase, chatId, "❌ Invalid pairing PIN. Check the host phone's Settings screen.")
-            }
-            return
-        }
-
         if (!isAuthorized(chatId)) {
-            HostState.log("Telegram", "Blocked unauthorized chat ID: $chatId", LogLevel.WARN)
-            val hint = if (settings.pairingPinEnabled) {
-                "\n\nSend <code>/pair &lt;6-digit PIN&gt;</code> shown in the host app to authorize this device."
-            } else {
-                "\n\nAdd Chat ID <code>$chatId</code> in the ClipTube Host app Settings."
-            }
-            sendMessage(apiBase, chatId, "⛔ Unauthorized. This bot is locked to its owner.$hint")
+            HostState.log("Telegram", "Blocked unauthorized message.", LogLevel.WARN)
+            sendMessage(apiBase, chatId, "⛔ Unauthorized. This bot is locked to its owner.")
             return
         }
 
@@ -309,7 +260,7 @@ class TelegramBotEngine(
                         "• <code>&lt;url&gt; mp3 01:00-02:15</code> — Download MP3 clip\n\n" +
                         "<b>Commands:</b>\n" +
                         "/status — Host phone status, battery &amp; jobs\n" +
-                        "/web — Local Wi-Fi Web Dashboard URL\n" +
+                        "/web — Remote Internet &amp; Wi-Fi Dashboard links\n" +
                         "/cancel — Cancel active download"
                 )
             }
@@ -317,7 +268,8 @@ class TelegramBotEngine(
             text.startsWith("/status") -> {
                 val snap = HostState.snapshot.value
                 val bat = getBatteryPercent()
-                val lan = snap.lanUrl ?: "LAN disabled or not on Wi-Fi"
+                val internetLine = snap.publicUrl ?: "Connecting / disabled"
+                val lanLine = snap.lanUrl ?: "Not on Wi-Fi"
                 sendMessage(
                     apiBase,
                     chatId,
@@ -326,17 +278,25 @@ class TelegramBotEngine(
                         "• Active jobs: <b>${snap.activeCount}</b>\n" +
                         "• Completed: <b>${snap.totalCompleted}</b>\n" +
                         "• Phone battery: <b>${if (bat >= 0) "$bat%" else "n/a"}</b>\n" +
-                        "• LAN Dashboard: <code>${UrlUtils.escapeHtml(lan)}</code>"
+                        "• Internet URL: <code>${UrlUtils.escapeHtml(internetLine)}</code>\n" +
+                        "• Local Wi-Fi: <code>${UrlUtils.escapeHtml(lanLine)}</code>"
                 )
             }
 
             text.startsWith("/web") -> {
-                val url = HostState.snapshot.value.lanUrl
-                if (url != null) {
-                    val pinNote = if (settings.lanPin.isNotEmpty()) "\nPIN protected (check Settings on host phone)." else ""
-                    sendMessage(apiBase, chatId, "🌐 <b>Wi-Fi Dashboard</b>\nOpen from any device on the same Wi-Fi:\n<code>$url</code>$pinNote")
+                val snap = HostState.snapshot.value
+                val parts = mutableListOf<String>()
+                snap.publicUrl?.let {
+                    parts += "🌍 <b>Internet (works anywhere):</b>\n<code>$it</code>"
+                }
+                snap.lanUrl?.let {
+                    parts += "📶 <b>Same Wi-Fi:</b>\n<code>$it</code>"
+                }
+                if (parts.isNotEmpty()) {
+                    val pinNote = if (settings.lanPin.isNotEmpty()) "\n\n🔒 Protected by your dashboard Access PIN." else ""
+                    sendMessage(apiBase, chatId, parts.joinToString("\n\n") + pinNote)
                 } else {
-                    sendMessage(apiBase, chatId, "LAN Web Dashboard is currently unavailable (enable it in Settings and connect the host phone to Wi-Fi).")
+                    sendMessage(apiBase, chatId, "Remote dashboard URL is still connecting — try again in a few seconds.")
                 }
             }
 
@@ -604,7 +564,7 @@ class TelegramBotEngine(
                     startTimeSec = startSec,
                     endTimeSec = endSec,
                     source = "telegram",
-                    requestedBy = "tg:$chatId"
+                    requestedBy = "telegram"
                 )
             )
         } catch (ex: Exception) {
@@ -672,8 +632,12 @@ class TelegramBotEngine(
         }
 
         if (file.length() > TG_MAX_UPLOAD_BYTES) {
-            val encodedName = runCatching { java.net.URLEncoder.encode(file.name, "UTF-8").replace("+", "%20") }.getOrDefault(file.name)
-            val lanHint = HostState.snapshot.value.lanUrl?.let { "\nDirect Wi-Fi link: <code>$it/api/files/$encodedName</code>" }.orEmpty()
+            val encodedName = runCatching { URLEncoder.encode(file.name, "UTF-8").replace("+", "%20") }.getOrDefault(file.name)
+            val snap = HostState.snapshot.value
+            val pinQuery = if (settings.lanPin.isNotEmpty()) "?pin=${URLEncoder.encode(settings.lanPin, "UTF-8")}" else ""
+            val remoteBase = snap.publicUrl ?: snap.lanUrl
+            val label = if (snap.publicUrl != null) "Direct Internet link" else "Direct Wi-Fi link"
+            val dlHint = remoteBase?.let { "\n$label:\n<code>$it/api/files/$encodedName$pinQuery</code>" }.orEmpty()
             if (msgId != null) {
                 editMessage(
                     apiBase,
@@ -682,7 +646,7 @@ class TelegramBotEngine(
                     "✅ <b>Downloaded to host phone!</b>\n" +
                         "<b>$titleSafe</b>\n" +
                         "Size: <code>${job.fileSizeStr}</code> (exceeds Telegram's 50 MB bot limit).\n" +
-                        "Saved in <code>Downloads/ClipTube/</code>$lanHint\n\n" +
+                        "Saved in <code>Downloads/ClipTube/</code>$dlHint\n\n" +
                         "<i>Tip: pick a lower resolution or shorter clip to receive it right in Telegram.</i>"
                 )
             }
