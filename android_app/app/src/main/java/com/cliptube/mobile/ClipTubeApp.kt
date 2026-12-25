@@ -20,9 +20,11 @@ class ClipTubeApp : Application() {
         settings = AppSettings(this)
         downloadEngine = DownloadEngine(this, settings)
         createNotificationChannel()
-        // Pre-initialize embedded yt-dlp & FFmpeg off the main thread so first requests are fast
+        // Pre-initialize embedded yt-dlp & FFmpeg off the main thread, then auto-update yt-dlp if stale
         thread(name = "ClipTubeEngineInit", isDaemon = true) {
-            downloadEngine.ensureInitialized()
+            if (downloadEngine.ensureInitialized()) {
+                runCatching { downloadEngine.updateYtDlp() }
+            }
         }
     }
 

@@ -91,14 +91,34 @@ class DownloadEngine(
         return resultText
     }
 
-    private fun applyCommonOptions(request: YoutubeDLRequest) {
+    private fun isYouTubeUrl(url: String): Boolean =
+        UrlUtils.detectPlatform(url).equals("YouTube", ignoreCase = true)
+
+    private fun applyCommonOptions(request: YoutubeDLRequest, playerClients: String? = null) {
         request.addOption("--no-playlist")
         request.addOption("--no-warnings")
         request.addOption("--no-check-certificates")
-        request.addOption("--force-ipv4")
+        request.addOption("--retries", "5")
+        request.addOption("--fragment-retries", "5")
+        request.addOption("--socket-timeout", "20")
+        if (!playerClients.isNullOrBlank()) {
+            request.addOption("--extractor-args", "youtube:player_client=$playerClients")
+        }
         if (settings.hasCookiesTxt()) {
             request.addOption("--cookies", settings.cookiesFile.absolutePath)
         }
+    }
+
+    private fun shouldRetryError(msg: String): Boolean {
+        val low = msg.lowercase(Locale.US)
+        if (listOf("cancelled", "private video", "has been removed", "copyright").any { low.contains(it) }) {
+            return false
+        }
+        return listOf(
+            "403", "forbidden", "reload", "sign in to confirm", "not a bot",
+            "player response", "cookies are no longer valid", "requested format is not available",
+            "failed to extract", "nsig", "signature", "unable to extract", "http error"
+        ).any { low.contains(it) }
     }
 
     fun fetchVideoInfo(rawUrl: String): VideoInfo {
@@ -107,15 +127,40 @@ class DownloadEngine(
             throw IllegalStateException("Download engine is still starting up. Try again in a moment.")
         }
 
-        val request = YoutubeDLRequest(url)
-        applyCommonOptions(request)
-        request.addOption("--dump-single-json")
-        request.addOption("--skip-download")
+        val clientAttempts: List<String?> = if (isYouTubeUrl(url)) {
+            listOf("android_vr,mweb,web_safari", "mweb,web_safari,tv", null)
+        } else {
+            listOf(null)
+        }
 
-        val response = YoutubeDL.getInstance().execute(request, "info-${UUID.randomUUID().toString().take(8)}", null)
-        val stdout = response.out?.trim().orEmpty()
+        var lastError: Throwable? = null
+        var stdout = ""
+        for ((idx, clients) in clientAttempts.withIndex()) {
+            try {
+                val request = YoutubeDLRequest(url)
+                applyCommonOptions(request, playerClients = clients)
+                request.addOption("--dump-single-json")
+                request.addOption("--skip-download")
+                val response = YoutubeDL.getInstance().execute(request, "info-${UUID.randomUUID().toString().take(8)}", null)
+                val out = response.out?.trim().orEmpty()
+                if (out.lineSequence().any { it.trimStart().startsWith("{") }) {
+                    stdout = out
+                    lastError = null
+                    break
+                }
+                throw RuntimeException(response.err?.take(200).orEmpty().ifBlank { "No metadata returned." })
+            } catch (e: Throwable) {
+                lastError = e
+                val msg = e.message.orEmpty()
+                if (idx == clientAttempts.lastIndex || !shouldRetryError(msg)) {
+                    break
+                }
+            }
+        }
+        if (lastError != null) throw lastError
+
         val jsonLine = stdout.lineSequence().lastOrNull { it.trimStart().startsWith("{") }
-            ?: throw RuntimeException("Could not read media info: ${response.err?.take(200).orEmpty()}")
+            ?: throw RuntimeException("Could not read media info.")
 
         val obj = JSONObject(jsonLine)
         val title = obj.optString("title").ifBlank { "Untitled Media" }
@@ -293,62 +338,113 @@ class DownloadEngine(
                 it.copy(status = JobStatus.DOWNLOADING, stage = "Fetching stream…", progress = 2f)
             }
 
-            val request = YoutubeDLRequest(spec.url)
-            applyCommonOptions(request)
-            request.addOption("--no-part")
-            request.addOption("-o", "${workDir.absolutePath}/%(title).80B [%(id)s].%(ext)s")
+            data class DownloadAttempt(val label: String, val playerClients: String?, val progressiveOnly: Boolean)
 
-            if (spec.trim && spec.startTimeSec != null && spec.endTimeSec != null && spec.endTimeSec > spec.startTimeSec) {
-                val startStr = UrlUtils.formatDuration(spec.startTimeSec)
-                val endStr = UrlUtils.formatDuration(spec.endTimeSec)
-                request.addOption("--download-sections", "*$startStr-$endStr")
-                request.addOption("--force-keyframes-at-cuts")
-            }
-
-            if (spec.mode == "audio") {
-                val af = spec.audioFormat.lowercase(Locale.US).takeIf { it in setOf("mp3", "m4a", "wav", "flac", "opus") } ?: "mp3"
-                request.addOption("-x")
-                request.addOption("--audio-format", af)
-                val q = when (spec.audioBitrate) {
-                    "320", "256", "192", "128" -> "${spec.audioBitrate}K"
-                    else -> "0"
-                }
-                request.addOption("--audio-quality", q)
-                request.addOption("--embed-metadata")
+            val attempts = if (isYouTubeUrl(spec.url)) {
+                listOf(
+                    DownloadAttempt("android_vr/mweb", "android_vr,mweb,web_safari", false),
+                    DownloadAttempt("mweb/tv", "mweb,web_safari,tv", false),
+                    DownloadAttempt("default client", null, false),
+                    DownloadAttempt("progressive MP4", "android_vr,mweb", true)
+                )
             } else {
-                val h = spec.height
-                val fmt = if (h != null && h > 0) {
-                    "bestvideo[height<=$h][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=$h]+bestaudio/best[height<=$h][ext=mp4]/best[height<=$h]/best"
-                } else {
-                    "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best[ext=mp4]/best"
-                }
-                request.addOption("-f", fmt)
-                request.addOption("--merge-output-format", "mp4")
-                request.addOption("--remux-video", "mp4")
+                listOf(DownloadAttempt("default", null, false))
             }
 
-            var lastProgressEmit = 0L
-            YoutubeDL.getInstance().execute(request, "job-$jobId") { progress, etaInSeconds, line ->
-                if (cancelledIds.contains(jobId)) return@execute
-                val now = System.currentTimeMillis()
-                if (now - lastProgressEmit >= 350L || progress >= 99f) {
-                    lastProgressEmit = now
-                    val p = progress.coerceIn(0f, 100f)
-                    val isPost = line.contains("[Merger]") || line.contains("[ExtractAudio]") ||
-                        line.contains("[VideoRemuxer]") || line.contains("[Metadata]")
-                    val stage = when {
-                        isPost -> "Processing with FFmpeg…"
-                        p > 0f -> "Downloading…"
-                        else -> "Connecting…"
-                    }
+            var lastErr: Throwable? = null
+            for ((idx, attempt) in attempts.withIndex()) {
+                if (cancelledIds.contains(jobId)) break
+                // Clean partial artifacts from any failed previous attempt
+                workDir.listFiles()?.forEach { it.deleteRecursively() }
+
+                if (idx > 0) {
+                    HostState.log("Job", "Retrying with ${attempt.label} (${idx + 1}/${attempts.size})…", LogLevel.WARN)
                     updateJob(jobId) {
                         it.copy(
-                            status = if (isPost) JobStatus.PROCESSING else JobStatus.DOWNLOADING,
-                            stage = stage,
-                            progress = if (isPost) maxOf(p, 95f) else p,
-                            etaSeconds = etaInSeconds.takeIf { e -> e > 0 },
-                            etaStr = etaInSeconds.takeIf { e -> e > 0 }?.let { e -> UrlUtils.formatDuration(e.toDouble()) }
+                            status = JobStatus.DOWNLOADING,
+                            stage = "Retrying (${attempt.label})…",
+                            progress = 2f,
+                            etaSeconds = null,
+                            etaStr = null
                         )
+                    }
+                }
+
+                try {
+                    val request = YoutubeDLRequest(spec.url)
+                    applyCommonOptions(request, playerClients = attempt.playerClients)
+                    request.addOption("--no-part")
+                    request.addOption("--concurrent-fragments", "4")
+                    request.addOption("-o", "${workDir.absolutePath}/%(title).80B [%(id)s].%(ext)s")
+
+                    if (spec.trim && spec.startTimeSec != null && spec.endTimeSec != null && spec.endTimeSec > spec.startTimeSec) {
+                        val startStr = UrlUtils.formatDuration(spec.startTimeSec)
+                        val endStr = UrlUtils.formatDuration(spec.endTimeSec)
+                        request.addOption("--download-sections", "*$startStr-$endStr")
+                        request.addOption("--force-keyframes-at-cuts")
+                    }
+
+                    if (spec.mode == "audio") {
+                        val af = spec.audioFormat.lowercase(Locale.US).takeIf { it in setOf("mp3", "m4a", "wav", "flac", "opus") } ?: "mp3"
+                        request.addOption("-x")
+                        request.addOption("--audio-format", af)
+                        val q = when (spec.audioBitrate) {
+                            "320", "256", "192", "128" -> "${spec.audioBitrate}K"
+                            else -> "0"
+                        }
+                        request.addOption("--audio-quality", q)
+                        request.addOption("--embed-metadata")
+                        request.addOption("-f", "bestaudio[protocol^=https]/bestaudio/best")
+                    } else {
+                        val h = spec.height
+                        val fmt = when {
+                            attempt.progressiveOnly && h != null && h > 0 ->
+                                "best[height<=$h][ext=mp4][protocol^=https]/best[height<=$h][ext=mp4]/best[height<=$h]/best"
+                            attempt.progressiveOnly ->
+                                "best[ext=mp4][protocol^=https]/best[ext=mp4]/best"
+                            h != null && h > 0 ->
+                                "bestvideo[height<=$h][ext=mp4][protocol^=https]+bestaudio[ext=m4a][protocol^=https]/bestvideo[height<=$h][protocol^=https]+bestaudio[protocol^=https]/bestvideo[height<=$h][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=$h]+bestaudio/best[height<=$h]/best"
+                            else ->
+                                "bestvideo[ext=mp4][protocol^=https]+bestaudio[ext=m4a][protocol^=https]/bestvideo[protocol^=https]+bestaudio[protocol^=https]/bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best"
+                        }
+                        request.addOption("-f", fmt)
+                        request.addOption("--merge-output-format", "mp4")
+                        request.addOption("--remux-video", "mp4")
+                    }
+
+                    var lastProgressEmit = 0L
+                    YoutubeDL.getInstance().execute(request, "job-$jobId") { progress, etaInSeconds, line ->
+                        if (cancelledIds.contains(jobId)) return@execute
+                        val now = System.currentTimeMillis()
+                        if (now - lastProgressEmit >= 350L || progress >= 99f) {
+                            lastProgressEmit = now
+                            val p = progress.coerceIn(0f, 100f)
+                            val isPost = line.contains("[Merger]") || line.contains("[ExtractAudio]") ||
+                                line.contains("[VideoRemuxer]") || line.contains("[Metadata]")
+                            val stage = when {
+                                isPost -> "Processing with FFmpeg…"
+                                p > 0f -> "Downloading…"
+                                else -> "Connecting…"
+                            }
+                            updateJob(jobId) {
+                                it.copy(
+                                    status = if (isPost) JobStatus.PROCESSING else JobStatus.DOWNLOADING,
+                                    stage = stage,
+                                    progress = if (isPost) maxOf(p, 95f) else p,
+                                    etaSeconds = etaInSeconds.takeIf { e -> e > 0 },
+                                    etaStr = etaInSeconds.takeIf { e -> e > 0 }?.let { e -> UrlUtils.formatDuration(e.toDouble()) }
+                                )
+                            }
+                        }
+                    }
+
+                    lastErr = null
+                    break
+                } catch (e: Throwable) {
+                    lastErr = e
+                    val msg = e.message.orEmpty()
+                    if (cancelledIds.contains(jobId) || idx == attempts.lastIndex || !shouldRetryError(msg)) {
+                        break
                     }
                 }
             }
@@ -357,6 +453,7 @@ class DownloadEngine(
                 workDir.deleteRecursively()
                 return
             }
+            if (lastErr != null) throw lastErr
 
             val outputFile = workDir.listFiles()
                 ?.filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") && !it.name.endsWith(".temp") }
