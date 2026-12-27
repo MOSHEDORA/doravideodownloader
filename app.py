@@ -264,5 +264,5 @@ if __name__ == "__main__":
     default_host = "0.0.0.0" if os.environ.get("RENDER") else "127.0.0.1"
     host = os.environ.get("HOST", default_host)
     port = int(os.environ.get("PORT", "5050"))
-    print(f"\n  ClipTube running at http://{host}:{port}\n  Downloads saved to: {DOWNLOADS_DIR}\n")
+    print(f"\n  D-Downloader running at http://{host}:{port}\n  Downloads saved to: {DOWNLOADS_DIR}\n")
     app.run(host=host, port=port, debug=False, threaded=True)

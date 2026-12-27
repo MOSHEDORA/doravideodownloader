@@ -65,7 +65,7 @@ class ClipTubeHostService : Service() {
     }
 
     private fun startHost() {
-        val notification = buildNotification("Starting ClipTube Host…")
+        val notification = buildNotification("Starting D-Downloader…")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
@@ -188,7 +188,7 @@ class ClipTubeHostService : Service() {
     private fun acquireLocks() {
         runCatching {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ClipTube:HostWakeLock").apply {
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "D-Downloader:HostWakeLock").apply {
                 setReferenceCounted(false)
                 acquire()
             }
@@ -201,7 +201,7 @@ class ClipTubeHostService : Service() {
                 @Suppress("DEPRECATION")
                 WifiManager.WIFI_MODE_FULL_HIGH_PERF
             }
-            wifiLock = wm.createWifiLock(mode, "ClipTube:HostWifiLock").apply {
+            wifiLock = wm.createWifiLock(mode, "D-Downloader:HostWifiLock").apply {
                 setReferenceCounted(false)
                 acquire()
             }
@@ -249,7 +249,7 @@ class ClipTubeHostService : Service() {
 
         return NotificationCompat.Builder(this, ClipTubeApp.CHANNEL_HOST)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("ClipTube Host Running")
+            .setContentTitle("D-Downloader Running")
             .setContentText(content)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

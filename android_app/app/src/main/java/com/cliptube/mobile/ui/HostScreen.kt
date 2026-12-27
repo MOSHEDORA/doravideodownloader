@@ -284,7 +284,7 @@ fun HostScreen(onOpenFiles: () -> Unit = {}) {
                                     OutlinedButton(
                                         onClick = {
                                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                            cm.setPrimaryClip(ClipData.newPlainText("ClipTube URL", activeUrl))
+                                            cm.setPrimaryClip(ClipData.newPlainText("D-Downloader URL", activeUrl))
                                             Toast.makeText(context, "Copied URL", Toast.LENGTH_SHORT).show()
                                         },
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
@@ -299,7 +299,7 @@ fun HostScreen(onOpenFiles: () -> Unit = {}) {
                                         onClick = {
                                             val share = Intent(Intent.ACTION_SEND).apply {
                                                 type = "text/plain"
-                                                putExtra(Intent.EXTRA_TEXT, "ClipTube Remote Dashboard: $activeUrl")
+                                                putExtra(Intent.EXTRA_TEXT, "D-Downloader Remote Dashboard: $activeUrl")
                                             }
                                             context.startActivity(Intent.createChooser(share, "Share Dashboard URL"))
                                         },

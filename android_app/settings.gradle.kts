@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "ClipTubeMobile"
+rootProject.name = "D-Downloader"
 include(":app")

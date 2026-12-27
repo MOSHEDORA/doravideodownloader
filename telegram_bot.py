@@ -244,7 +244,7 @@ class ClipTubeTelegramBot:
             )
             self.send_message(
                 chat_id,
-                "🎬 <b>ClipTube Bot Ready!</b>\n\n"
+                "🎬 <b>D-Downloader Bot Ready!</b>\n\n"
                 "Send any video or audio link from <b>YouTube, Instagram, Facebook, TikTok, X, Reddit, Vimeo, SoundCloud</b>, and 1,000+ sites.\n\n"
                 "<b>Quick shortcuts:</b>\n"
                 "• <code>&lt;url&gt;</code> — Pick resolution / MP3 / clip with buttons\n"
@@ -280,7 +280,7 @@ class ClipTubeTelegramBot:
             stats = self.manager.get_stats(limit=1)
             self.send_message(
                 chat_id,
-                f"📡 <b>ClipTube Admin Status</b>\n"
+                f"📡 <b>D-Downloader Admin Status</b>\n"
                 f"• Mode: <b>Public (admin-controlled)</b>\n"
                 f"• Total downloads: <b>{stats['total_downloads']}</b> (completed: {stats['completed_downloads']})\n"
                 f"• Active jobs: <b>{len(active)}</b>\n"

@@ -187,7 +187,7 @@ class LanWebServer(
     private fun isAuthorized(session: IHTTPSession): Boolean {
         val pin = settings.lanPin
         if (pin.isEmpty()) return true
-        val headerPin = session.headers["x-cliptube-pin"]?.trim()
+        val headerPin = session.headers["x-d-downloader-pin"]?.trim()
         val queryPin = session.parameters["pin"]?.firstOrNull()?.trim()
         return headerPin == pin || queryPin == pin
     }
@@ -227,7 +227,7 @@ class LanWebServer(
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>ClipTube Remote Dashboard</title>
+<title>D-Downloader Remote Dashboard</title>
 <style>
   :root {
     --bg: #0f1115; --card: #171a21; --line: #272b36; --text: #f3f4f6;
@@ -265,7 +265,7 @@ class LanWebServer(
 <body>
 <div class="wrap">
   <header>
-    <div class="brand"><div class="logo">▶</div><span>Clip<span style="color:#ff5a52">Tube</span> <span style="font-size:12px;color:#9ca3af;font-weight:600">LAN</span></span></div>
+    <div class="brand"><div class="logo">▶</div><span>D-<span style="color:#ff5a52">Downloader</span></span></div>
     <div id="statusPill" class="pill">Connecting…</div>
   </header>
 
@@ -328,7 +328,7 @@ let currentVideo = null;
 
 function hdrs() {
   const h = { 'Content-Type': 'application/json' };
-  if (pin) h['X-ClipTube-Pin'] = pin;
+  if (pin) h['X-D-Downloader-Pin'] = pin;
   return h;
 }
 function savePin() {

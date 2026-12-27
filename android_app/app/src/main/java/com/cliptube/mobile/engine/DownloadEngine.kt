@@ -467,7 +467,7 @@ class DownloadEngine(
                 outputFile.delete()
             }
 
-            // Copy to public Downloads/ClipTube so users can find it in Gallery / Files app too
+            // Copy to public Downloads/D-Downloader so users can find it in Gallery / Files app too
             runCatching { exportToPublicDownloads(finalFile, spec.mode == "audio") }
 
             val sizeBytes = finalFile.length()
@@ -557,7 +557,7 @@ class DownloadEngine(
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, file.name)
             put(MediaStore.Downloads.MIME_TYPE, mime)
-            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/ClipTube")
+            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/D-Downloader")
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
         val resolver = context.contentResolver

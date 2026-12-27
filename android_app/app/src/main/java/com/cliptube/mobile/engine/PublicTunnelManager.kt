@@ -67,7 +67,7 @@ class PublicTunnelManager(private val localPortProvider: () -> Int) {
                 tunnelError = null
             )
         }
-        workerThread = Thread({ runLoop() }, "ClipTubePublicTunnel").apply {
+        workerThread = Thread({ runLoop() }, "D-DownloaderPublicTunnel").apply {
             isDaemon = true
             start()
         }

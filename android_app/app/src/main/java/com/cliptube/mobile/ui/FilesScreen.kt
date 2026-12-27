@@ -58,7 +58,7 @@ fun FilesScreen() {
                 Text("No downloads yet", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = CtColors.Text)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Files downloaded via Telegram, the Wi-Fi Dashboard, or the Download tab appear here and in Downloads/ClipTube.",
+                    "Files downloaded via Telegram, the Remote Dashboard, or the Download tab appear here and in Downloads/D-Downloader.",
                     fontSize = 13.sp,
                     color = CtColors.Muted
                 )

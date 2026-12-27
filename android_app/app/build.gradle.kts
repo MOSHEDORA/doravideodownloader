@@ -37,8 +37,8 @@ android {
         applicationId = "com.cliptube.mobile"
         minSdk = 24
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.2.2"
+        versionCode = 6
+        versionName = "1.3.0"
 
         // Backend-only Telegram credentials injected at compile time (never exposed to frontend UI)
         buildConfigField("String", "TELEGRAM_TOKEN", escapeBuildConfigString(readBackendSetting("TELEGRAM_TOKEN")))

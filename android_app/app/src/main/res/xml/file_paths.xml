@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <external-files-path name="downloads" path="ClipTubeDownloads/" />
-    <external-path name="public_downloads" path="Download/ClipTube/" />
+    <external-path name="public_downloads" path="Download/D-Downloader/" />
+    <external-path name="legacy_public_downloads" path="Download/ClipTube/" />
     <cache-path name="cache" path="/" />
 </paths>

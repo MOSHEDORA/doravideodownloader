@@ -87,7 +87,7 @@ class TelegramBotEngine(
         HostState.updateSnapshot {
             it.copy(botState = BotConnectionState.STARTING, botStatusNote = "Connecting…")
         }
-        pollThread = Thread({ runPollLoop(token) }, "ClipTubeTelegramPoller").apply {
+        pollThread = Thread({ runPollLoop(token) }, "D-DownloaderTelegramPoller").apply {
             isDaemon = true
             start()
         }
@@ -293,7 +293,7 @@ class TelegramBotEngine(
                 sendMessage(
                     apiBase,
                     chatId,
-                    "🎬 <b>ClipTube Bot Ready!</b>\n\n" +
+                    "🎬 <b>D-Downloader Bot Ready!</b>\n\n" +
                         "Send any video or audio link from <b>YouTube, Instagram, Facebook, TikTok, X, Reddit, Vimeo, SoundCloud</b>, or 1,000+ sites.\n\n" +
                         "<b>Quick shortcuts:</b>\n" +
                         "• <code>&lt;url&gt;</code> — Pick resolution / MP3 / clip\n" +
@@ -341,7 +341,7 @@ class TelegramBotEngine(
                 sendMessage(
                     apiBase,
                     chatId,
-                    "📱 <b>ClipTube Admin Status</b>\n" +
+                    "📱 <b>D-Downloader Admin Status</b>\n" +
                         "• Mode: <b>Public (admin-controlled)</b>\n" +
                         "• Engine: <code>yt-dlp ${UrlUtils.escapeHtml(snap.ytDlpVersion)}</code>\n" +
                         "• Active jobs: <b>${snap.activeCount}</b>\n" +
@@ -779,7 +779,7 @@ class TelegramBotEngine(
                         "✅ <b>Downloaded to host phone!</b>\n" +
                             "<b>$titleSafe</b>\n" +
                             "Size: <code>${job.fileSizeStr}</code> (exceeds Telegram's 50 MB bot limit).\n" +
-                            "Saved in <code>Downloads/ClipTube/</code>$dlHint\n\n" +
+                            "Saved in <code>Downloads/D-Downloader/</code>$dlHint\n\n" +
                             "<i>Tip: pick a lower resolution or shorter clip to receive it right in Telegram.</i>"
                     )
                 }

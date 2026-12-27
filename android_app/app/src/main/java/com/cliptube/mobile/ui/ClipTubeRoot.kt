@@ -49,18 +49,19 @@ private data class NavTab(val label: String, val icon: ImageVector)
 fun ClipTubeRoot() {
     val tabs = remember {
         listOf(
-            NavTab("Bot Host", Icons.Rounded.Router),
             NavTab("Download", Icons.Rounded.Download),
             NavTab("Files", Icons.Rounded.Folder),
-            NavTab("Settings", Icons.Rounded.Settings)
+            NavTab("Settings", Icons.Rounded.Settings),
+            NavTab("Bot Host", Icons.Rounded.Router)
         )
     }
+    // Default home tab is Download (index 0); Bot Host is last (index 3).
     var selectedTab by remember { mutableIntStateOf(0) }
     val sharedUrl by HostState.sharedUrl.collectAsStateWithLifecycle()
 
     LaunchedEffect(sharedUrl) {
         if (!sharedUrl.isNullOrBlank()) {
-            selectedTab = 1
+            selectedTab = 0
         }
     }
 
@@ -86,19 +87,8 @@ fun ClipTubeRoot() {
                             )
                         }
                         Spacer(Modifier.width(10.dp))
-                        Text("Clip", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = CtColors.Text)
-                        Text("Tube", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = CtColors.BrandRed)
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            "HOST",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = CtColors.Muted,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(CtColors.CardAlt)
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
+                        Text("D-", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = CtColors.Text)
+                        Text("Downloader", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = CtColors.BrandRed)
                     }
                 }
             )
@@ -129,10 +119,10 @@ fun ClipTubeRoot() {
                 .padding(padding)
         ) {
             when (selectedTab) {
-                0 -> HostScreen(onOpenFiles = { selectedTab = 2 })
-                1 -> DownloaderScreen(onOpenFiles = { selectedTab = 2 })
-                2 -> FilesScreen()
-                3 -> SettingsScreen()
+                0 -> DownloaderScreen(onOpenFiles = { selectedTab = 1 })
+                1 -> FilesScreen()
+                2 -> SettingsScreen()
+                3 -> HostScreen(onOpenFiles = { selectedTab = 1 })
             }
         }
     }

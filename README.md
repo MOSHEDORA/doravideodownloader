@@ -1,4 +1,4 @@
-# ClipTube — Multi-Site Video, Clip & MP3 Downloader
+# D-Downloader — Multi-Site Video, Clip & MP3 Downloader
 
 A clean, fast, local web app for downloading videos and audio from **YouTube, Instagram, Facebook, TikTok, X/Twitter, Reddit, Vimeo, Twitch, SoundCloud, and 1,000+ sites** — in **any available resolution**, **trimmed start-to-end clips**, or **MP3 / M4A / WAV / FLAC / Opus audio**, powered by `yt-dlp` and `ffmpeg`.
 
